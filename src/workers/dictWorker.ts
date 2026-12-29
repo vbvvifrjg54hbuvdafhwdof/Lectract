@@ -17,7 +17,9 @@ import {
   lookupAtOffsetCore,
   lookupExactHeadwordCore,
   lookupManualQueryCore,
+  lookupRangeCore,
   lookupRegisteredDocAtOffsetCore,
+  lookupRegisteredDocRangeCore,
   registerDocumentCore,
   setActiveBundledMetaCore,
   setSearchCoreDictBaseUrl,
@@ -52,6 +54,27 @@ export type WorkerRequest =
       docId: string;
       docVersion: number;
       charOffset: number;
+      activeDictId: string;
+      externalDicts: ExternalDictionaryMeta[];
+    }
+  | {
+      id: number;
+      type: 'lookup-doc-range';
+      dictBaseUrl?: string;
+      docId: string;
+      docVersion: number;
+      startOffset: number;
+      endOffset: number;
+      activeDictId: string;
+      externalDicts: ExternalDictionaryMeta[];
+    }
+  | {
+      id: number;
+      type: 'lookup-range';
+      dictBaseUrl?: string;
+      fullText: string;
+      startOffset: number;
+      endOffset: number;
       activeDictId: string;
       externalDicts: ExternalDictionaryMeta[];
     }
@@ -154,6 +177,27 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
             docId: req.docId,
             docVersion: req.docVersion,
             charOffset: req.charOffset,
+            activeDictId: req.activeDictId,
+            externalDicts: req.externalDicts,
+          });
+          break;
+        case 'lookup-doc-range':
+          if (req.dictBaseUrl) setSearchCoreDictBaseUrl(req.dictBaseUrl);
+          data = await lookupRegisteredDocRangeCore({
+            docId: req.docId,
+            docVersion: req.docVersion,
+            startOffset: req.startOffset,
+            endOffset: req.endOffset,
+            activeDictId: req.activeDictId,
+            externalDicts: req.externalDicts,
+          });
+          break;
+        case 'lookup-range':
+          if (req.dictBaseUrl) setSearchCoreDictBaseUrl(req.dictBaseUrl);
+          data = await lookupRangeCore({
+            fullText: req.fullText,
+            startOffset: req.startOffset,
+            endOffset: req.endOffset,
             activeDictId: req.activeDictId,
             externalDicts: req.externalDicts,
           });

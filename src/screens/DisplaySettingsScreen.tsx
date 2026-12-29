@@ -93,7 +93,7 @@ export const DisplaySettingsScreen: React.FC<DisplaySettingsScreenProps> = ({
   const [draft, setDraft] = useState<Partial<DisplaySettings>>(() => ({
     ...(existingRecord?.values ?? {}),
   }));
-  const [tab, setTab] = useState<'en' | 'dict' | 'view'>('en');
+  const [tab, setTab] = useState<'en' | 'ja' | 'dict' | 'view'>('en');
   const [showUnsavedDialog, setShowUnsavedDialog] = useState(false);
   const [showResetAllConfirm, setShowResetAllConfirm] = useState(false);
 
@@ -143,6 +143,7 @@ export const DisplaySettingsScreen: React.FC<DisplaySettingsScreenProps> = ({
   const isOverridden = (key: DisplaySettingKey) => draft[key] !== undefined;
 
   const enFont = resolveFontFamily(flat.enFontId, importedFonts);
+  const jaFont = resolveFontFamily(flat.jaFontId, importedFonts);
   const dictFont = resolveFontFamily(flat.dictFontId, importedFonts);
   const allFontOptions = [
     ...BUILT_IN_FONTS.map((f) => ({ id: f.id, label: f.name })),
@@ -166,7 +167,7 @@ export const DisplaySettingsScreen: React.FC<DisplaySettingsScreenProps> = ({
   return (
     <div className="flex h-full flex-col bg-[#F8F8F6] text-[#14171D] dark:bg-[#0F1115] dark:text-[#E8EAF0]">
       {/* Header */}
-      <header className={`${liveInlineMode ? '' : 'safe-top '}shrink-0 border-b border-[#E2E2DC] bg-[#F8F8F6] dark:border-[#242934] dark:bg-[#0F1115]`}>
+      <header className="shrink-0 border-b border-[#E2E2DC] bg-[#F8F8F6] dark:border-[#242934] dark:bg-[#0F1115]">
         <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-2 px-4">
           <div className="flex min-w-0 items-center gap-2">
             <button
@@ -216,6 +217,7 @@ export const DisplaySettingsScreen: React.FC<DisplaySettingsScreenProps> = ({
         <div className="mx-auto flex max-w-4xl border-t border-[#E5E5DF] px-4 dark:border-[#242934]">
           {[
             { id: 'en' as const, label: '英文側 (17)' },
+            { id: 'ja' as const, label: '和訳側 (8)' },
             { id: 'dict' as const, label: '辞書側 (15)' },
             { id: 'view' as const, label: '画面設定 (4)' },
           ].map((t) => (
@@ -239,7 +241,78 @@ export const DisplaySettingsScreen: React.FC<DisplaySettingsScreenProps> = ({
       {!liveInlineMode && (
       <div className="shrink-0 border-b border-[#D8D8D2] bg-[#ECECE6] px-4 py-2.5 dark:border-[#2A303D] dark:bg-[#161921]">
         <div className="mx-auto max-w-4xl overflow-hidden rounded border border-[#D4D4CE] dark:border-[#2C313C]">
-          {tab === 'en' || tab === 'view' ? (
+          {tab === 'ja' ? (
+            <div
+              className="max-h-40 overflow-y-auto"
+              style={{
+                backgroundColor: flat.enBgColor,
+                color: flat.enTextColor,
+                paddingTop: `${Math.min(18, flat.enMarginTopPx)}px`,
+                paddingBottom: `${Math.min(18, flat.enMarginBottomPx)}px`,
+                paddingLeft: `${flat.enMarginLeftPx}px`,
+                paddingRight: `${flat.enMarginRightPx}px`,
+              }}
+            >
+              <p
+                style={{
+                  marginTop: 0,
+                  marginBottom: `${flat.enJaGapPx}px`,
+                  fontFamily: enFont.cssFamily,
+                  fontSize: `${flat.enFontSizePx}px`,
+                  fontWeight: flat.enFontWeight,
+                  lineHeight: flat.enLineHeight,
+                  letterSpacing: `${flat.enLetterSpacingEm}em`,
+                  wordSpacing: `${flat.enWordSpacingEm}em`,
+                  textAlign: flat.enTextAlign,
+                }}
+              >
+                Scholars take important notes into account before concluding.
+              </p>
+              <div
+                style={{
+                  marginTop: 0,
+                  marginBottom: `${flat.jaNextEnGapPx}px`,
+                  fontFamily: jaFont.cssFamily,
+                  fontSize: `${flat.jaFontSizePx}px`,
+                  fontWeight: flat.jaFontWeight,
+                  color: flat.jaTextColor,
+                  letterSpacing: `${flat.jaLetterSpacingEm}em`,
+                  lineHeight: flat.jaLineHeight,
+                }}
+              >
+                研究者は結論を出す前に重要なメモを考慮に入れます。
+              </div>
+              <p
+                style={{
+                  marginTop: 0,
+                  marginBottom: `${flat.enJaGapPx}px`,
+                  fontFamily: enFont.cssFamily,
+                  fontSize: `${flat.enFontSizePx}px`,
+                  fontWeight: flat.enFontWeight,
+                  lineHeight: flat.enLineHeight,
+                  letterSpacing: `${flat.enLetterSpacingEm}em`,
+                  wordSpacing: `${flat.enWordSpacingEm}em`,
+                  textAlign: flat.enTextAlign,
+                }}
+              >
+                Good typography keeps the reader focused.
+              </p>
+              <div
+                style={{
+                  marginTop: 0,
+                  marginBottom: 0,
+                  fontFamily: jaFont.cssFamily,
+                  fontSize: `${flat.jaFontSizePx}px`,
+                  fontWeight: flat.jaFontWeight,
+                  color: flat.jaTextColor,
+                  letterSpacing: `${flat.jaLetterSpacingEm}em`,
+                  lineHeight: flat.jaLineHeight,
+                }}
+              >
+                整った組版は読者の集中力を保ちます。
+              </div>
+            </div>
+          ) : tab === 'en' || tab === 'view' ? (
             <div
               className={`max-h-36 overflow-y-auto ${flat.enShowScrollbar ? '' : 'no-scrollbar'}`}
               style={{
@@ -311,7 +384,7 @@ export const DisplaySettingsScreen: React.FC<DisplaySettingsScreenProps> = ({
       )}
 
       {/* Settings Controls */}
-      <main className="safe-bottom flex-1 overflow-y-auto px-4 pb-8">
+      <main className="flex-1 overflow-y-auto px-4 pb-8">
         <div className="mx-auto max-w-4xl">
           {tab === 'en' && (
             <>
@@ -593,6 +666,159 @@ export const DisplaySettingsScreen: React.FC<DisplaySettingsScreenProps> = ({
                 isOverridden={isOverridden('enHighlightAlpha')}
                 onChange={(v) => setKey('enHighlightAlpha', Math.max(0, Math.min(1, v)))}
                 onReset={() => resetKey('enHighlightAlpha')}
+              />
+            </>
+          )}
+
+          {tab === 'ja' && (
+            <>
+              <div className="border-b border-[#E5E5DF] py-3.5 dark:border-[#252A34]">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-medium">和訳フォント</div>
+                    <div className="mt-0.5 text-xs text-[#6B707B] dark:text-[#8E96A6]">
+                      反映元: {resolved.jaFontId.originLabel}
+                    </div>
+                  </div>
+                  {isOverridden('jaFontId') && (
+                    <button
+                      type="button"
+                      onClick={() => resetKey('jaFontId')}
+                      className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded border border-[#D2D4D9] px-2 py-1 text-xs text-[#4B515E] hover:bg-[#EFEFEA] dark:border-[#323846] dark:text-[#B4BAC6] dark:hover:bg-[#1E232D]"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      リセット
+                    </button>
+                  )}
+                </div>
+                <select
+                  aria-label="和訳フォント"
+                  value={flat.jaFontId}
+                  onChange={(e) => setKey('jaFontId', e.target.value)}
+                  className="mt-2 w-full rounded border border-[#D2D4D9] bg-white px-2.5 py-2 text-sm dark:border-[#323846] dark:bg-[#161921]"
+                >
+                  {allFontOptions.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <NumericSettingRow
+                label="和訳サイズ"
+                value={flat.jaFontSizePx}
+                unit="px"
+                sliderMin={10}
+                sliderMax={36}
+                step={1}
+                originLabel={resolved.jaFontSizePx.originLabel}
+                isOverridden={isOverridden('jaFontSizePx')}
+                onChange={(v) => setKey('jaFontSizePx', v)}
+                onReset={() => resetKey('jaFontSizePx')}
+              />
+
+              <div className="border-b border-[#E5E5DF] py-3.5 dark:border-[#252A34]">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-medium">和訳の太さ</div>
+                    <div className="mt-0.5 text-xs text-[#6B707B] dark:text-[#8E96A6]">
+                      反映元: {resolved.jaFontWeight.originLabel}
+                    </div>
+                  </div>
+                  {isOverridden('jaFontWeight') && (
+                    <button
+                      type="button"
+                      onClick={() => resetKey('jaFontWeight')}
+                      className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded border border-[#D2D4D9] px-2 py-1 text-xs text-[#4B515E] hover:bg-[#EFEFEA] dark:border-[#323846] dark:text-[#B4BAC6] dark:hover:bg-[#1E232D]"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      リセット
+                    </button>
+                  )}
+                </div>
+                <div className="mt-2 flex gap-1.5">
+                  {[
+                    { w: 400, label: '標準 (400)' },
+                    { w: 500, label: '中 (500)' },
+                    { w: 600, label: 'やや太 (600)' },
+                    { w: 700, label: '太字 (700)' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.w}
+                      type="button"
+                      onClick={() => setKey('jaFontWeight', opt.w)}
+                      className={`whitespace-nowrap shrink-0 rounded border px-2.5 py-1.5 text-xs ${
+                        flat.jaFontWeight === opt.w
+                          ? 'border-[#1F2A44] bg-[#1F2A44] text-white dark:border-[#5A7BE0] dark:bg-[#3A518C]'
+                          : 'border-[#D2D4D9] bg-white hover:bg-[#F2F2EE] dark:border-[#323846] dark:bg-[#161921]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <ColorSettingRow
+                label="和訳の文字色"
+                value={flat.jaTextColor}
+                swatches={EN_TEXT_SWATCHES}
+                originLabel={resolved.jaTextColor.originLabel}
+                isOverridden={isOverridden('jaTextColor')}
+                onChange={(hex) => setKey('jaTextColor', hex)}
+                onReset={() => resetKey('jaTextColor')}
+              />
+
+              <NumericSettingRow
+                label="和訳の文字間隔"
+                value={flat.jaLetterSpacingEm}
+                unit="em"
+                sliderMin={-0.05}
+                sliderMax={0.25}
+                step={0.01}
+                originLabel={resolved.jaLetterSpacingEm.originLabel}
+                isOverridden={isOverridden('jaLetterSpacingEm')}
+                onChange={(v) => setKey('jaLetterSpacingEm', v)}
+                onReset={() => resetKey('jaLetterSpacingEm')}
+              />
+
+              <NumericSettingRow
+                label="和訳の行間"
+                value={flat.jaLineHeight}
+                sliderMin={1.0}
+                sliderMax={3.0}
+                step={0.05}
+                originLabel={resolved.jaLineHeight.originLabel}
+                isOverridden={isOverridden('jaLineHeight')}
+                onChange={(v) => setKey('jaLineHeight', v)}
+                onReset={() => resetKey('jaLineHeight')}
+              />
+
+              <NumericSettingRow
+                label="英文と和訳の間隔"
+                value={flat.enJaGapPx}
+                unit="px"
+                sliderMin={0}
+                sliderMax={32}
+                step={1}
+                originLabel={resolved.enJaGapPx.originLabel}
+                isOverridden={isOverridden('enJaGapPx')}
+                onChange={(v) => setKey('enJaGapPx', v)}
+                onReset={() => resetKey('enJaGapPx')}
+              />
+
+              <NumericSettingRow
+                label="和訳と次の英文の間隔"
+                value={flat.jaNextEnGapPx}
+                unit="px"
+                sliderMin={0}
+                sliderMax={48}
+                step={1}
+                originLabel={resolved.jaNextEnGapPx.originLabel}
+                isOverridden={isOverridden('jaNextEnGapPx')}
+                onChange={(v) => setKey('jaNextEnGapPx', v)}
+                onReset={() => resetKey('jaNextEnGapPx')}
               />
             </>
           )}

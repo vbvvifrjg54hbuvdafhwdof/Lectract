@@ -49,7 +49,7 @@ export const FontManagerScreen: React.FC<FontManagerScreenProps> = ({
         className="hidden"
       />
 
-      <header className="safe-top shrink-0 border-b border-[#E2E2DC] bg-[#F8F8F6] dark:border-[#242934] dark:bg-[#0F1115]">
+      <header className="shrink-0 border-b border-[#E2E2DC] bg-[#F8F8F6] dark:border-[#242934] dark:bg-[#0F1115]">
         <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-2 px-4">
           <div className="flex items-center gap-2">
             <button
@@ -72,7 +72,7 @@ export const FontManagerScreen: React.FC<FontManagerScreenProps> = ({
         </div>
       </header>
 
-      <main className="safe-bottom flex-1 overflow-y-auto px-4 pb-10">
+      <main className="flex-1 overflow-y-auto px-4 pb-10">
         <div className="mx-auto max-w-4xl space-y-6 py-4">
           {error && (
             <div className="rounded border border-[#E5B4B4] bg-[#FDF2F2] p-3 text-xs text-[#912018] dark:border-[#5C292C] dark:bg-[#241517] dark:text-[#FCA5A5]">

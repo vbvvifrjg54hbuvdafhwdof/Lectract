@@ -20,6 +20,7 @@ import {
   buildExternalIdiomIndex,
   clearIdiomSentenceCache,
   detectIdiomsForToken,
+  detectIdiomsInRange,
   type IdiomsJson,
 } from './idiomDetector';
 import { getLemmaCandidates, type InflectionMap } from './lemmatizer';
@@ -29,7 +30,11 @@ import {
   getAlignedToken,
   NLP_MODEL_INFO,
 } from './nlpAnalyzer';
-import { findTokenAtOffset, normalizeHeadwordKey } from './tokenizer';
+import {
+  findTokenAtOffset,
+  normalizeHeadwordKey,
+  tokenizeWithOffsets,
+} from './tokenizer';
 import {
   buildMultiWordVariantIndex,
   EMPTY_VARIANTS,
@@ -1119,6 +1124,211 @@ export async function lookupRegisteredDocAtOffsetCore(params: {
   return lookupAtOffsetCore({
     fullText: reg.text,
     charOffset: params.charOffset,
+    activeDictId: params.activeDictId,
+    externalDicts: params.externalDicts,
+  });
+}
+
+/**
+ * Range-selection lookup (triggered by long-press + drag across multiple words).
+ * - If the range resolves to a single word token, delegates to normal single-word lookup.
+ * - If the range spans 2+ tokens, searches ONLY exact phrases, lexical-equivalent
+ *   multi-word variants, and range-matching idioms (separable / passive / multi-line).
+ * - NEVER falls back to single constituent words or registers them automatically.
+ */
+export async function lookupRangeCore(
+  params: {
+    fullText: string;
+    startOffset: number;
+    endOffset: number;
+    activeDictId: string;
+    externalDicts: ExternalDictionaryMeta[];
+  },
+  _retryCount = 0
+): Promise<LookupResult> {
+  const t0 = performance.now();
+  const { fullText, activeDictId, externalDicts } = params;
+  const lo = Math.max(0, Math.min(fullText.length, Math.min(params.startOffset, params.endOffset)));
+  const hi = Math.max(lo, Math.min(fullText.length, Math.max(params.startOffset, params.endOffset)));
+
+  const rawSlice = fullText.slice(lo, hi);
+  const rangeTokens = tokenizeWithOffsets(rawSlice, lo);
+
+  if (rangeTokens.length === 0) {
+    return {
+      query: '',
+      isManual: false,
+      entries: [],
+      highlightRange: null,
+      sentenceTokens: [],
+      tappedToken: null,
+      elapsedMs: performance.now() - t0,
+      notFound: true,
+    };
+  }
+
+  // Single-word selection: behave identically to a normal long-press word lookup
+  if (rangeTokens.length === 1) {
+    return lookupAtOffsetCore({
+      fullText,
+      charOffset: rangeTokens[0].start,
+      activeDictId,
+      externalDicts,
+    });
+  }
+
+  const highlightRange = {
+    start: rangeTokens[0].start,
+    end: rangeTokens[rangeTokens.length - 1].end,
+  };
+  const displayQuery = rangeTokens.map((t) => t.text).join(' ');
+  const normalizedPhrase = normalizeHeadwordKey(rangeTokens.map((t) => t.lower).join(' '));
+
+  let snapshot: BundledDictSnapshot | null = null;
+  if (activeDictId === 'bundled') {
+    try {
+      snapshot = await acquireBundledSnapshot();
+    } catch (err) {
+      return makeErrorResult(displayQuery, false, t0, err, rangeTokens, rangeTokens[0]);
+    }
+  }
+
+  const pinnedVersion =
+    activeDictId === 'bundled'
+      ? snapshot!.version
+      : String(externalDicts.find((d) => d.id === activeDictId)?.importedAt ?? '0');
+  const pinnedMeta = snapshot?.meta;
+  const genAtStart = snapshot?.generation ?? cacheGeneration;
+  const inflections = snapshot?.inflections ?? ({} as InflectionMap);
+
+  const entries: DictionaryEntry[] = [];
+  const seenHeadwords = new Set<string>();
+
+  try {
+    // 1. Exact phrase match on the normalized selected range
+    const exact = await lookupExactHeadwordCore(
+      normalizedPhrase,
+      activeDictId,
+      externalDicts,
+      '選択範囲一致',
+      activeDictId === 'bundled' ? pinnedVersion : undefined,
+      pinnedMeta
+    );
+    if (exact && !seenHeadwords.has(exact.normalizedHeadword)) {
+      seenHeadwords.add(exact.normalizedHeadword);
+      entries.push(exact);
+    }
+
+    // 2. Lexical-equivalent variants for the exact multi-word phrase (no reference-only targets)
+    if (activeDictId === 'bundled' && snapshot?.variants?.v) {
+      const phraseVariants = resolveVariantTargets(normalizedPhrase, snapshot.variants, {
+        includeReferenceRelations: false,
+      });
+      for (const rv of phraseVariants) {
+        if (seenHeadwords.has(rv.target)) continue;
+        const srcName = pinnedMeta?.sourceOrder?.[rv.sourceIdx];
+        const hopNote = rv.hop > 1 ? '・多段' : '';
+        const srcNote = srcName ? ` [${srcName}]` : '';
+        const found = await lookupExactHeadwordCore(
+          rv.target,
+          activeDictId,
+          externalDicts,
+          `${rv.relationLabel}${hopNote} (${displayQuery})${srcNote}`,
+          pinnedVersion,
+          pinnedMeta
+        );
+        if (found && !seenHeadwords.has(found.normalizedHeadword)) {
+          seenHeadwords.add(found.normalizedHeadword);
+          entries.push(found);
+        }
+      }
+    }
+
+    // 3. Range-scoped idiom detection (handles inflections, separable NP insertion, passive, line wraps)
+    const idiomsIndex =
+      activeDictId === 'bundled'
+        ? snapshot!.idioms
+        : await loadExternalIdiomIndex(activeDictId);
+
+    if (idiomsIndex) {
+      const rangeText = fullText.slice(highlightRange.start, highlightRange.end);
+      const idiomMatches = detectIdiomsInRange(
+        rangeText,
+        rangeTokens,
+        0,
+        rangeTokens.length - 1,
+        idiomsIndex,
+        inflections,
+        highlightRange.start
+      );
+      for (const im of idiomMatches) {
+        if (seenHeadwords.has(im.normalizedHeadword)) continue;
+        const found = await lookupExactHeadwordCore(
+          im.normalizedHeadword,
+          activeDictId,
+          externalDicts,
+          im.isPassive ? '熟語一致（受動態）' : '熟語一致',
+          activeDictId === 'bundled' ? pinnedVersion : undefined,
+          pinnedMeta
+        );
+        if (found && !seenHeadwords.has(found.normalizedHeadword)) {
+          seenHeadwords.add(found.normalizedHeadword);
+          entries.push(found);
+        }
+      }
+    }
+  } catch (err) {
+    if (activeDictId === 'bundled' && genAtStart !== cacheGeneration && _retryCount < 1) {
+      return lookupRangeCore(params, _retryCount + 1);
+    }
+    return makeErrorResult(displayQuery, false, t0, err, rangeTokens, rangeTokens[0]);
+  }
+
+  if (activeDictId === 'bundled' && genAtStart !== cacheGeneration && _retryCount < 1) {
+    return lookupRangeCore(params, _retryCount + 1);
+  }
+
+  return {
+    query: displayQuery,
+    isManual: false,
+    entries,
+    highlightRange,
+    sentenceTokens: rangeTokens,
+    tappedToken: rangeTokens[0],
+    elapsedMs: performance.now() - t0,
+    notFound: entries.length === 0,
+  };
+}
+
+export async function lookupRegisteredDocRangeCore(params: {
+  docId: string;
+  docVersion: number;
+  startOffset: number;
+  endOffset: number;
+  activeDictId: string;
+  externalDicts: ExternalDictionaryMeta[];
+}): Promise<LookupResult> {
+  const reg = registeredDocs.get(params.docId);
+  if (!reg) {
+    return makeErrorResult(
+      '',
+      false,
+      performance.now(),
+      new Error(`英文本文がワーカーに登録されていません (docId=${params.docId})。`)
+    );
+  }
+  if (reg.version !== params.docVersion) {
+    return makeErrorResult(
+      '',
+      false,
+      performance.now(),
+      new Error(`英文本文バージョンが不一致です (worker=${reg.version}, req=${params.docVersion})。`)
+    );
+  }
+  return lookupRangeCore({
+    fullText: reg.text,
+    startOffset: params.startOffset,
+    endOffset: params.endOffset,
     activeDictId: params.activeDictId,
     externalDicts: params.externalDicts,
   });

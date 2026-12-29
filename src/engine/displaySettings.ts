@@ -60,6 +60,16 @@ export const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
   enHighlightColor: '#F5D565',
   enHighlightAlpha: 0.45,
 
+  // 8 Interlinear Japanese Translation properties
+  jaFontId: 'builtin:sans',
+  jaFontSizePx: 15,
+  jaFontWeight: 400,
+  jaTextColor: '#4A505C',
+  jaLetterSpacingEm: 0,
+  jaLineHeight: 1.6,
+  enJaGapPx: 4,
+  jaNextEnGapPx: 14,
+
   // 15 Dictionary Panel properties
   dictFontId: 'builtin:sans',
   dictFontSizePx: 14,
@@ -88,6 +98,7 @@ export const DARK_MODE_DEFAULT_COLORS: Partial<DisplaySettings> = {
   enBgColor: '#14161B',
   enTextColor: '#E6E7EC',
   enHighlightColor: '#B58900',
+  jaTextColor: '#B0B7C5',
   dictBgColor: '#0F1115',
   dictTextColor: '#DFE2EA',
 };
@@ -114,6 +125,15 @@ export const DISPLAY_SETTING_LABELS: Record<DisplaySettingKey, string> = {
   enShowScrollbar: '英文スクロールバー表示',
   enHighlightColor: 'ハイライト色',
   enHighlightAlpha: 'ハイライト透明度',
+
+  jaFontId: '和訳フォント',
+  jaFontSizePx: '和訳サイズ (px)',
+  jaFontWeight: '和訳の太さ',
+  jaTextColor: '和訳の文字色',
+  jaLetterSpacingEm: '和訳の文字間隔 (em)',
+  jaLineHeight: '和訳の行間 (倍率)',
+  enJaGapPx: '英文と和訳の間隔 (px)',
+  jaNextEnGapPx: '和訳と次の英文の間隔 (px)',
 
   dictFontId: '辞書フォント',
   dictFontSizePx: '辞書サイズ (px)',

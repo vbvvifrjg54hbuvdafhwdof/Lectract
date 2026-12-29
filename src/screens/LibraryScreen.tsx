@@ -282,7 +282,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
       />
 
       {/* Header */}
-      <header className="safe-top shrink-0 border-b border-[#E2E2DC] bg-[#F8F8F6] dark:border-[#242934] dark:bg-[#0F1115]">
+      <header className="shrink-0 border-b border-[#E2E2DC] bg-[#F8F8F6] dark:border-[#242934] dark:bg-[#0F1115]">
         <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-2 px-4">
           <div className="flex min-w-0 items-center gap-2.5">
             <img

@@ -1873,4 +1873,258 @@ test.describe('Lextract Strict Core Web Workflows', () => {
       fs.rmSync(userDataDir, { recursive: true, force: true });
     }
   });
+
+  test('safe-area: zero unwanted top margin on desktop/Android and >=24px fallback in iPadOS standalone PWA', async ({
+    page,
+  }) => {
+    await waitForAppReady(page);
+    // Desktop / non-iPadOS standalone must have no unwanted fallback top padding
+    const desktopState = await page.evaluate(() => {
+      const root = document.querySelector('.app-safe-frame') as HTMLElement | null;
+      return {
+        attr: document.documentElement.dataset.ipadosStandalone ?? null,
+        padTop: root ? parseFloat(getComputedStyle(root).paddingTop) : -1,
+      };
+    });
+    expect(desktopState.attr).toBeNull();
+    expect(desktopState.padTop).toBe(0);
+
+    // Simulate iPadOS standalone PWA before app script initializes
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'platform', { value: 'MacIntel', configurable: true });
+      Object.defineProperty(navigator, 'maxTouchPoints', { value: 5, configurable: true });
+      Object.defineProperty(navigator, 'standalone', { value: true, configurable: true });
+    });
+    await page.reload();
+    await expect(page.getByText('Lextract')).toBeVisible({ timeout: 20_000 });
+    const ipadState = await page.evaluate(() => {
+      const root = document.querySelector('.app-safe-frame') as HTMLElement | null;
+      const header = document.querySelector('header') as HTMLElement | null;
+      return {
+        attr: document.documentElement.dataset.ipadosStandalone ?? null,
+        rootPadTop: root ? parseFloat(getComputedStyle(root).paddingTop) : -1,
+        headerPadTop: header ? parseFloat(getComputedStyle(header).paddingTop) : -1,
+      };
+    });
+    expect(ipadState.attr).toBe('true');
+    expect(ipadState.rootPadTop).toBeGreaterThanOrEqual(24);
+    // Zero double safe-area padding on child header
+    expect(ipadState.headerPadTop).toBe(0);
+  });
+
+  test('long-press + drag range idiom lookup (forward, reverse, multi-line, non-idiom, no first-word auto-register)', async ({
+    page,
+  }) => {
+    await waitForAppReady(page);
+    const title = await importTxtBuffer(
+      page,
+      'range-idiom.txt',
+      [
+        'She took part in the discussion.',
+        'He came up with a bright idea.',
+        'They put the meeting off until Friday.',
+        'Every detail was taken into account yesterday.',
+        'We looked forward to meeting you.',
+        'She took',
+        'part in the next event.',
+        'We sat on a red wooden chair.',
+      ].join('\n')
+    );
+    await page.getByText(title, { exact: true }).first().click();
+    await expect(page.getByTestId('reader-scroll')).toBeVisible();
+
+    const dragRange = async (
+      startWord: string,
+      startOcc: number,
+      endWord: string,
+      endOcc: number
+    ) => {
+      const p1 = await getWordClientPoint(page, startWord, startOcc);
+      const p2 = await getWordClientPoint(page, endWord, endOcc);
+      await page.mouse.move(p1.x, p1.y);
+      await page.mouse.down();
+      await page.waitForTimeout(700); // hold past longPressMs to enter range mode
+      const steps = 6;
+      for (let i = 1; i <= steps; i++) {
+        await page.mouse.move(
+          p1.x + ((p2.x - p1.x) * i) / steps,
+          p1.y + ((p2.y - p1.y) * i) / steps
+        );
+        await page.waitForTimeout(25);
+      }
+      await page.mouse.up();
+    };
+
+    // 1. Forward drag: "took part in" -> ONLY "take part in" registered, NOT "take"
+    await dragRange('took', 0, 'in', 0);
+    await expect(
+      page.locator('[data-testid="dict-entry-card"][data-headword="take part in"]')
+    ).toBeVisible({ timeout: 20_000 });
+    await expect(
+      page.locator('[data-testid="dict-entry-card"][data-headword="take"]')
+    ).toHaveCount(0);
+
+    // 2. Separable NP insertion drag: "put the meeting off" -> "put off"
+    await dragRange('put', 0, 'off', 0);
+    await expect(
+      page.locator('[data-testid="dict-entry-card"][data-headword="put off"]')
+    ).toBeVisible({ timeout: 20_000 });
+    await expect(
+      page.locator('[data-testid="dict-entry-card"][data-headword="put"]')
+    ).toHaveCount(0);
+
+    // 3. Passive drag: "was taken into account" -> "take into account"
+    await dragRange('was', 0, 'account', 0);
+    await expect(
+      page.locator('[data-testid="dict-entry-card"][data-headword="take into account"]')
+    ).toBeVisible({ timeout: 20_000 });
+
+    // 4. Reverse drag: "with" <- "came" -> "come up with"
+    await dragRange('with', 0, 'came', 0);
+    await expect(
+      page.locator('[data-testid="dict-entry-card"][data-headword="come up with"]')
+    ).toBeVisible({ timeout: 20_000 });
+
+    // 5. Cross-line drag: "took" (line 6) -> "in" (line 7) -> "take part in"
+    await dragRange('took', 1, 'in', 1);
+    await expect(
+      page.locator('[data-testid="dict-entry-card"][data-headword="take part in"]')
+    ).toBeVisible({ timeout: 20_000 });
+
+    // 6. Non-idiom drag: "red wooden chair" -> "該当なし"
+    await dragRange('red', 0, 'chair', 0);
+    await expect(page.getByText(/該当なし/)).toBeVisible({ timeout: 20_000 });
+
+    // Verify database contains ONLY the matched idioms, NEVER constituent single words
+    const snap = await readDbSnapshot(page);
+    const registered = snap.registeredEntries.map((e) => e.normalizedHeadword).sort();
+    expect(registered).toContain('take part in');
+    expect(registered).toContain('put off');
+    expect(registered).toContain('take into account');
+    expect(registered).toContain('come up with');
+    expect(registered).not.toContain('take');
+    expect(registered).not.toContain('put');
+    expect(registered).not.toContain('come');
+    expect(registered).not.toContain('red');
+  });
+
+  test('interlinear Japanese translation: import/edit/mismatch/long-press-only toggle/display settings/Anki isolation/backup/delete', async ({
+    page,
+  }) => {
+    await waitForAppReady(page);
+    const title = await importTxtBuffer(
+      page,
+      'bilingual.txt',
+      'Morning light filled the quiet room.\n\nShe took part in the discussion.\n'
+    );
+    await page.getByText(title, { exact: true }).first().click();
+    const readerScroll = page.getByTestId('reader-scroll');
+    await expect(readerScroll).toBeVisible();
+
+    // Toggling overlay menu MUST NOT shift English text position
+    const topBeforeMenu = await page.evaluate(() => {
+      const p = document.querySelector('[data-testid="reader-scroll"] p');
+      return p ? p.getBoundingClientRect().top : -1;
+    });
+    await openReaderMenu(page);
+    await expect(page.getByTestId('reader-bottom-bar')).toBeVisible();
+    const topAfterMenu = await page.evaluate(() => {
+      const p = document.querySelector('[data-testid="reader-scroll"] p');
+      return p ? p.getBoundingClientRect().top : -1;
+    });
+    expect(Math.abs(topAfterMenu - topBeforeMenu)).toBeLessThanOrEqual(0.5);
+
+    // Open Translation Manager and trigger mismatch warning first
+    await page.getByTestId('translation-manage-btn').click();
+    await expect(page.getByTestId('translation-manager-modal')).toBeVisible();
+    await page.getByTestId('translation-textarea').fill('朝の光が静かな部屋を満たした。');
+    await expect(page.getByTestId('translation-mismatch-warning')).toBeVisible();
+    await page.getByTestId('translation-align-tab').click();
+    await expect(page.getByText('朝の光が静かな部屋を満たした。')).toBeVisible();
+
+    // Fix alignment to match 3 lines (including blank line) and save
+    await page.getByRole('button', { name: '編集', exact: true }).click();
+    await page
+      .getByTestId('translation-textarea')
+      .fill('朝の光が静かな部屋を満たした。\n\n彼女は議論に参加した。');
+    await expect(page.getByTestId('translation-mismatch-warning')).toHaveCount(0);
+    await page.getByTestId('translation-save-btn').click();
+    await expect(page.getByTestId('translation-manager-modal')).toHaveCount(0);
+
+    // Translation starts hidden (OFF) with zero translation DOM nodes
+    const toggleBtn = page.getByTestId('translation-toggle-btn');
+    await expect(toggleBtn).toHaveAttribute('data-translation-visible', 'false');
+    await expect(page.getByTestId('reader-translation-line')).toHaveCount(0);
+
+    // Short tap on toggle button MUST NOT toggle visibility
+    await toggleBtn.click();
+    await page.waitForTimeout(150);
+    await expect(toggleBtn).toHaveAttribute('data-translation-visible', 'false');
+    await expect(page.getByTestId('reader-translation-line')).toHaveCount(0);
+
+    // Long press on toggle button toggles ON and displays lines under corresponding paragraphs
+    const tb = (await toggleBtn.boundingBox())!;
+    await page.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(700);
+    await page.mouse.up();
+    await expect(toggleBtn).toHaveAttribute('data-translation-visible', 'true');
+    await expect(page.getByTestId('reader-translation-line')).toHaveCount(2);
+
+    // Customize Japanese translation display settings independently (和訳サイズ = 21px)
+    await page.getByTestId('reader-menu').getByRole('button', { name: '表示設定' }).click();
+    await page.getByRole('button', { name: /和訳側/ }).click();
+    await page.getByLabel('和訳サイズ').fill('21');
+    await page.getByRole('button', { name: '適用' }).click();
+    expect(
+      await page
+        .getByTestId('reader-translation-line')
+        .first()
+        .evaluate((el) => getComputedStyle(el).fontSize)
+    ).toBe('21px');
+
+    // Look up an English word while translation is visible; Anki TXT must NEVER contain Japanese translation lines
+    await triggerLongPressOnWord(page, 'Morning', 0, 700);
+    await expect(
+      page.locator('[data-testid="dict-entry-card"][data-headword="morning"]')
+    ).toBeVisible({ timeout: 20_000 });
+    await openReaderMenu(page);
+    const txtDlPromise = page.waitForEvent('download', { timeout: 15_000 });
+    await page.getByTestId('reader-menu').getByRole('button', { name: 'TXT出力' }).click();
+    const txtContent = fs.readFileSync((await (await txtDlPromise).path())!, 'utf-8');
+    expect(txtContent).not.toContain('朝の光が静かな部屋を満たした。');
+    for (const line of txtContent.split('\n')) {
+      expect(line.split('\t').length).toBe(2);
+    }
+
+    // Verify translation & toggle state survive reload
+    await page.reload();
+    await page.getByText(title, { exact: true }).first().click();
+    await expect(page.getByTestId('reader-translation-line')).toHaveCount(2);
+
+    // Verify Backup -> Overwrite restore preserves translation & showTranslation
+    await openReaderMenu(page);
+    await page.locator('header button').first().click();
+    await page.getByTestId('open-global-settings').click();
+    await page.getByRole('button', { name: /バックアップ・復元/ }).click();
+    const zipDlPromise = page.waitForEvent('download', { timeout: 30_000 });
+    await page.getByRole('button', { name: 'ZIPファイルをエクスポート' }).click();
+    const zipBytes = fs.readFileSync((await (await zipDlPromise).path())!);
+    await clearUserStoresPreserveBundledDict(page);
+    await page.getByTestId('backup-zip-input').setInputFiles({
+      name: 'ja-backup.zip',
+      mimeType: 'application/zip',
+      buffer: zipBytes,
+    });
+    await page.getByRole('button', { name: /上書き復元/ }).click();
+    await page.getByRole('button', { name: '上書き復元する' }).click();
+    await expect(page.locator('[data-testid="backup-success"][data-mode="overwrite"]')).toBeVisible({
+      timeout: 20_000,
+    });
+
+    const restoredSnap = await readDbSnapshot(page);
+    const restoredDoc = restoredSnap.documents.find((d) => d.title === title);
+    expect(restoredDoc?.showTranslation).toBe(true);
+    expect(restoredDoc?.translationText).toContain('朝の光が静かな部屋を満たした。');
+  });
 });

@@ -39,7 +39,7 @@ export const VocabularyScreen: React.FC<VocabularyScreenProps> = ({
 
   return (
     <div className="flex h-full flex-col bg-[#F8F8F6] text-[#14171D] dark:bg-[#0F1115] dark:text-[#E8EAF0]">
-      <header className="safe-top shrink-0 border-b border-[#E2E2DC] bg-[#F8F8F6] dark:border-[#242934] dark:bg-[#0F1115]">
+      <header className="shrink-0 border-b border-[#E2E2DC] bg-[#F8F8F6] dark:border-[#242934] dark:bg-[#0F1115]">
         <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-2 px-4">
           <div className="flex min-w-0 items-center gap-2">
             <button
@@ -70,7 +70,7 @@ export const VocabularyScreen: React.FC<VocabularyScreenProps> = ({
         </div>
       </header>
 
-      <main className="safe-bottom flex-1 overflow-y-auto px-4 py-3">
+      <main className="flex-1 overflow-y-auto px-4 py-3">
         <div className="mx-auto max-w-4xl">
           {ordered.length === 0 ? (
             <div className="py-20 text-center">

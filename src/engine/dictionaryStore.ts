@@ -626,6 +626,80 @@ export async function lookupDocAtOffset(params: {
 }
 
 /**
+ * Range-selection idiom lookup executed inside the dedicated Web Worker
+ * using the already-registered document text (transfers only offsets).
+ */
+export async function lookupDocRange(params: {
+  docId: string;
+  docVersion: number;
+  startOffset: number;
+  endOffset: number;
+  fullTextFallback: string;
+  activeDictId: string;
+  externalDicts: ExternalDictionaryMeta[];
+  requestId?: number;
+}): Promise<LookupResult> {
+  const reqId = params.requestId;
+  const viaWorker = callWorkerWithMeta<LookupResult>(
+    {
+      type: 'lookup-doc-range',
+      dictBaseUrl: resolveAbsoluteDictBaseUrl(),
+      docId: params.docId,
+      docVersion: params.docVersion,
+      startOffset: params.startOffset,
+      endOffset: params.endOffset,
+      activeDictId: params.activeDictId,
+      externalDicts: params.externalDicts,
+    },
+    undefined,
+    WORKER_DEFAULT_TIMEOUT_MS,
+    reqId
+  );
+  if (!viaWorker) {
+    return {
+      query: '',
+      isManual: false,
+      entries: [],
+      highlightRange: null,
+      sentenceTokens: [],
+      tappedToken: null,
+      elapsedMs: 0,
+      notFound: false,
+      requestId: reqId,
+      errorMessage: 'Web Worker が利用できないため辞書検索を実行できませんでした。',
+    };
+  }
+  const wrapped = await viaWorker;
+  const res = wrapped.data;
+  if (
+    res.errorMessage &&
+    (res.errorMessage.includes('登録されていません') || res.errorMessage.includes('不一致'))
+  ) {
+    await registerDocumentInWorker(params.docId, params.docVersion, params.fullTextFallback);
+    const retry = callWorkerWithMeta<LookupResult>(
+      {
+        type: 'lookup-doc-range',
+        dictBaseUrl: resolveAbsoluteDictBaseUrl(),
+        docId: params.docId,
+        docVersion: params.docVersion,
+        startOffset: params.startOffset,
+        endOffset: params.endOffset,
+        activeDictId: params.activeDictId,
+        externalDicts: params.externalDicts,
+      },
+      undefined,
+      WORKER_DEFAULT_TIMEOUT_MS,
+      reqId
+    );
+    if (retry) {
+      const rw = await retry;
+      return { ...rw.data, requestId: reqId, workerTimings: rw.workerTimings };
+    }
+  }
+  return { ...res, requestId: reqId, workerTimings: wrapped.workerTimings };
+}
+
+/**
  * Context-aware long-press lookup executed inside the dedicated Web Worker
  * (keeps wink-nlp model and LRU shard cache completely off the main thread).
  */

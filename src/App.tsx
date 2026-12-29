@@ -26,6 +26,7 @@ import {
   subscribeDictVersionChanges,
   subscribeVocabChanges,
   unregisterEntryByDocNorm,
+  updateDocumentTranslation,
   deleteRegisteredEntryById,
   upsertRegisteredEntriesBatch,
   upsertRegisteredEntry,
@@ -638,16 +639,90 @@ export default function App() {
     [activeDocVocab]
   );
 
+  const handleToggleTranslation = useCallback(async () => {
+    if (!activeDoc) return;
+    const nextShow = !activeDoc.showTranslation;
+    const updated = await updateDocumentTranslation(activeDoc.id, {
+      showTranslation: nextShow,
+    });
+    if (updated) {
+      setActiveDoc(updated);
+      setDocuments((prev) =>
+        prev.map((d) =>
+          d.id === updated.id
+            ? {
+                ...d,
+                updatedAt: updated.updatedAt,
+                hasTranslation: Boolean(updated.translationText && updated.translationText.trim().length > 0),
+                showTranslation: Boolean(updated.showTranslation),
+              }
+            : d
+        )
+      );
+      if (nextShow && (!updated.translationText || !updated.translationText.trim())) {
+        notify('和訳を表示ONにしました（「和訳管理」から登録できます）。');
+      } else {
+        notify(nextShow ? '和訳を表示しました。' : '和訳を非表示にしました。');
+      }
+    }
+  }, [activeDoc, notify]);
+
+  const handleSaveTranslation = useCallback(
+    async (translationText: string | undefined) => {
+      if (!activeDoc) return;
+      const patch: { translationText?: string | undefined; showTranslation?: boolean } = {
+        translationText,
+      };
+      if (translationText === undefined) {
+        patch.showTranslation = false;
+      }
+      const updated = await updateDocumentTranslation(activeDoc.id, patch);
+      if (updated) {
+        setActiveDoc(updated);
+        setDocuments((prev) =>
+          prev.map((d) =>
+            d.id === updated.id
+              ? {
+                  ...d,
+                  updatedAt: updated.updatedAt,
+                  hasTranslation: Boolean(updated.translationText && updated.translationText.trim().length > 0),
+                  showTranslation: Boolean(updated.showTranslation),
+                }
+              : d
+          )
+        );
+        notify(translationText === undefined ? '和訳を削除しました。' : '和訳を保存しました。');
+      }
+    },
+    [activeDoc, notify]
+  );
+
+  const isReaderVisible =
+    (screen === 'reader' ||
+      (screen === 'displaySettings' && displaySettingsCtx?.scope === 'document')) &&
+    Boolean(activeDoc);
+  const chromeBg = isDarkTheme ? '#0F1115' : '#F8F8F6';
+  const topSafeBg = isReaderVisible ? activeDisplaySettings.enBgColor : chromeBg;
+  const bottomSafeBg = isReaderVisible ? activeDisplaySettings.dictBgColor : chromeBg;
+
   if (!booted) {
     return (
-      <div className="flex h-full items-center justify-center bg-[#F8F8F6] text-sm text-[#5E6470] dark:bg-[#0F1115] dark:text-[#969EAE]">
+      <div className="app-safe-frame flex h-[100dvh] w-full items-center justify-center bg-[#F8F8F6] text-sm text-[#5E6470] dark:bg-[#0F1115] dark:text-[#969EAE]">
         読み込み中...
       </div>
     );
   }
 
   return (
-    <div className="h-[100dvh] w-full overflow-hidden">
+    <div
+      className="app-safe-frame h-[100dvh] w-full overflow-hidden"
+      style={{
+        background:
+          topSafeBg === bottomSafeBg
+            ? topSafeBg
+            : `linear-gradient(to bottom, ${topSafeBg} 0%, ${topSafeBg} 50%, ${bottomSafeBg} 50%, ${bottomSafeBg} 100%)`,
+      }}
+    >
       {screen === 'library' && (
         <LibraryScreen
           folders={folders}
@@ -732,6 +807,8 @@ export default function App() {
                 onRegisterEntry={handleRegisterEntry}
                 onRegisterEntriesBatch={handleRegisterEntriesBatch}
                 onUnregisterEntry={handleUnregisterByNorm}
+                onToggleTranslation={handleToggleTranslation}
+                onSaveTranslation={handleSaveTranslation}
                 onNotify={notify}
               />
             </div>

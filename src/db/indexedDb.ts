@@ -491,6 +491,8 @@ export async function getAllDocumentSummaries(): Promise<DocumentSummary[]> {
     updatedAt: d.updatedAt,
     lastReadAt: d.lastReadAt,
     contentHash: d.contentHash,
+    hasTranslation: Boolean(d.translationText && d.translationText.trim().length > 0),
+    showTranslation: Boolean(d.showTranslation),
   }));
 }
 
@@ -507,6 +509,39 @@ export async function getDocumentById(id: string): Promise<DocumentItem | undefi
 export async function putDocument(doc: DocumentItem): Promise<void> {
   const db = await getDb();
   await db.put('documents', doc);
+}
+
+export async function updateDocumentTranslation(
+  docId: string,
+  patch: {
+    translationText?: string | undefined;
+    showTranslation?: boolean;
+  }
+): Promise<DocumentItem | undefined> {
+  const db = await getDb();
+  const tx = db.transaction('documents', 'readwrite');
+  const existing = await tx.store.get(docId);
+  if (!existing) {
+    await tx.done;
+    return undefined;
+  }
+  const updated: DocumentItem = {
+    ...existing,
+    updatedAt: Date.now(),
+  };
+  if ('translationText' in patch) {
+    if (patch.translationText === undefined || patch.translationText === '') {
+      delete updated.translationText;
+    } else {
+      updated.translationText = patch.translationText;
+    }
+  }
+  if ('showTranslation' in patch && patch.showTranslation !== undefined) {
+    updated.showTranslation = patch.showTranslation;
+  }
+  await tx.store.put(updated);
+  await tx.done;
+  return updated;
 }
 
 export async function deleteDocumentsCascade(docIds: string[]): Promise<void> {

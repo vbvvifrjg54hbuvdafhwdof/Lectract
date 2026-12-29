@@ -43,6 +43,10 @@ export interface DocumentItem {
   updatedAt: number;
   lastReadAt: number | null;
   contentHash: string;
+  /** Optional interlinear Japanese translation text, aligned line-by-line by hard '\n' breaks. Never alters English `content` or offsets. */
+  translationText?: string;
+  /** Optional per-document translation visibility toggle (default: false). */
+  showTranslation?: boolean;
 }
 
 export interface DocumentSummary {
@@ -57,6 +61,8 @@ export interface DocumentSummary {
   updatedAt: number;
   lastReadAt: number | null;
   contentHash: string;
+  hasTranslation?: boolean;
+  showTranslation?: boolean;
 }
 
 export interface ReadingPosition {
@@ -228,8 +234,8 @@ export interface ImportedFontRecord extends ImportedFontMeta {
 }
 
 /**
- * 17 English Reader properties + 15 Dictionary Panel properties + 4 View properties
- * Kept strictly independent so adjusting one never affects the other.
+ * 17 English Reader properties + 8 Japanese Translation properties + 15 Dictionary Panel properties + 4 View properties
+ * Kept strictly independent so adjusting one never affects the others.
  */
 export interface DisplaySettings {
   // --- English Panel (17 items) ---
@@ -250,6 +256,16 @@ export interface DisplaySettings {
   enShowScrollbar: boolean;
   enHighlightColor: string;
   enHighlightAlpha: number;
+
+  // --- Interlinear Japanese Translation (8 items) ---
+  jaFontId: string;
+  jaFontSizePx: number;
+  jaFontWeight: number;
+  jaTextColor: string;
+  jaLetterSpacingEm: number;
+  jaLineHeight: number;
+  enJaGapPx: number;
+  jaNextEnGapPx: number;
 
   // --- Dictionary Panel (15 items) ---
   dictFontId: string;

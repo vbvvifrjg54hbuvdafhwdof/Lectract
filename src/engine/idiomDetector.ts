@@ -736,4 +736,177 @@ export function detectIdiomsForToken(
   return results;
 }
 
+function isLeadingPassiveAuxSpan(
+  rangeTokens: TokenSpan[],
+  firstMatchedIdx: number,
+  analysis?: SentenceAnalysis
+): boolean {
+  if (firstMatchedIdx <= 0) return true;
+  if (firstMatchedIdx > 5) return false;
+  let sawAuxBe = false;
+  for (let i = 0; i < firstMatchedIdx; i++) {
+    const w = rangeTokens[i].lower;
+    if (AUX_BE.has(w)) {
+      sawAuxBe = true;
+      continue;
+    }
+    if (
+      w === 'not' ||
+      w === "n't" ||
+      w === 'never' ||
+      w === 'always' ||
+      w === 'already' ||
+      w === 'also' ||
+      w === 'still' ||
+      w === 'often' ||
+      w === 'just' ||
+      w === 'even' ||
+      w === 'only' ||
+      w === 'well' ||
+      w === 'fully' ||
+      w === 'easily' ||
+      w.endsWith('ly')
+    ) {
+      continue;
+    }
+    if (analysis) {
+      const at = getAlignedToken(analysis, rangeTokens[i]);
+      if (at && (at.upos === 'ADV' || at.upos === 'PART' || at.upos === 'AUX')) {
+        if (at.upos === 'AUX' && AUX_BE.has(at.lower)) sawAuxBe = true;
+        continue;
+      }
+    }
+    return false;
+  }
+  return sawAuxBe;
+}
 
+/**
+ * Detects ALL idioms/multi-word expressions that accurately cover the selected
+ * token range `[rangeStartIdx, rangeEndIdx]` inside `sentenceTokens`.
+ * - Exact endpoint matches (`first === 0 && last === rangeLen - 1`) are accepted
+ *   (including separable insertions like "put the meeting off" -> "put off").
+ * - Passive matches with leading auxiliary/adverb tokens inside the selection
+ *   (like "was taken into account" -> "take into account") are also accepted.
+ * - Spurious partial matches that fail to cover the selected span are excluded.
+ */
+export function detectIdiomsInRange(
+  sentenceText: string,
+  sentenceTokens: TokenSpan[],
+  rangeStartIdx: number,
+  rangeEndIdx: number,
+  idioms: IdiomsJson,
+  inflections: InflectionMap,
+  sentenceBaseOffset = 0,
+  precomputedAnalysis?: SentenceAnalysis
+): MatchedIdiom[] {
+  if (
+    rangeStartIdx < 0 ||
+    rangeEndIdx < rangeStartIdx ||
+    rangeEndIdx >= sentenceTokens.length
+  ) {
+    return [];
+  }
+
+  const rangeTokens = sentenceTokens.slice(rangeStartIdx, rangeEndIdx + 1);
+  if (rangeTokens.length < 2) return [];
+
+  const lastIdx = rangeTokens.length - 1;
+  const tokenForms = rangeTokens.map((t) => expandTokenLemmas(t.lower, inflections));
+
+  let analysis = precomputedAnalysis;
+  if (!analysis) {
+    try {
+      analysis = analyzeSentence(sentenceText, sentenceBaseOffset);
+    } catch {
+      analysis = undefined;
+    }
+  }
+
+  // Collect candidate pattern IDs from all non-stop tokens in the selected range
+  // (fall back to all tokens if the entire range consists of stop anchors).
+  const candidateIds = new Set<number>();
+  const addIdsFor = (idx: number) => {
+    for (const form of tokenForms[idx]) {
+      const ids = idioms.i[form];
+      if (ids) {
+        for (const pid of ids) candidateIds.add(pid);
+      }
+    }
+  };
+  for (let i = 0; i < rangeTokens.length; i++) {
+    if (!STOP_ANCHORS.has(rangeTokens[i].lower)) {
+      addIdsFor(i);
+    }
+  }
+  if (candidateIds.size === 0) {
+    for (let i = 0; i < rangeTokens.length; i++) {
+      addIdsFor(i);
+    }
+  }
+
+  const matchesByHeadword = new Map<string, MatchedIdiom>();
+
+  const consider = (pid: number, pat: NormalizedPattern, match: MatchedIdiom | null) => {
+    if (!match) return;
+    const first = match.matchedIndices[0];
+    const last = match.matchedIndices[match.matchedIndices.length - 1];
+    const isExactSpan = first === 0 && last === lastIdx;
+    const isPassiveWithLeadingAux =
+      Boolean(match.isPassive) &&
+      last === lastIdx &&
+      isLeadingPassiveAuxSpan(rangeTokens, first, analysis);
+
+    if (!isExactSpan && !isPassiveWithLeadingAux) return;
+
+    const normalized: MatchedIdiom = {
+      ...match,
+      patternId: pid,
+      matchedIndices: match.matchedIndices.map((idx) => idx + rangeStartIdx),
+      // Reward exact endpoint matches cleanly over partial-lead passive matches
+      score: match.score + (isExactSpan ? 20 : 10),
+    };
+    const prev = matchesByHeadword.get(pat.normHeadword);
+    if (!prev || normalized.score > prev.score) {
+      matchesByHeadword.set(pat.normHeadword, normalized);
+    }
+  };
+
+  for (const pid of candidateIds) {
+    const raw = idioms.p[String(pid)];
+    if (!raw) continue;
+    const pat = unpackPattern(raw);
+
+    const seqMatch = tryMatchSequential(
+      pat,
+      rangeTokens,
+      tokenForms,
+      sentenceText,
+      sentenceBaseOffset,
+      inflections,
+      0,
+      analysis
+    );
+    consider(pid, pat, seqMatch);
+
+    if (!seqMatch && pat.allowsPassive) {
+      const passiveMatch = tryMatchPassive(
+        pat,
+        rangeTokens,
+        tokenForms,
+        sentenceText,
+        sentenceBaseOffset,
+        inflections,
+        lastIdx,
+        analysis
+      );
+      consider(pid, pat, passiveMatch);
+    }
+  }
+
+  const results = Array.from(matchesByHeadword.values());
+  return results.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return b.normalizedHeadword.length - a.normalizedHeadword.length;
+  });
+}

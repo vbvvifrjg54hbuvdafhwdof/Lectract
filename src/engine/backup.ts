@@ -462,11 +462,26 @@ async function parseAndValidateBackupPayload(
     if (ov.scope === 'document' && !docIdSet.has(ov.targetId)) {
       errors.push(`表示設定が存在しない英文を参照しています (${ov.targetId})。`);
     }
-    if (ov.values?.enFontId && !fontIdSet.has(ov.values.enFontId)) {
+    if (
+      ov.values?.enFontId &&
+      !ov.values.enFontId.startsWith('builtin:') &&
+      !fontIdSet.has(ov.values.enFontId)
+    ) {
       errors.push(`表示設定が存在しない英語フォントを参照しています (${ov.values.enFontId})。`);
     }
-    if (ov.values?.dictFontId && !fontIdSet.has(ov.values.dictFontId)) {
+    if (
+      ov.values?.dictFontId &&
+      !ov.values.dictFontId.startsWith('builtin:') &&
+      !fontIdSet.has(ov.values.dictFontId)
+    ) {
       errors.push(`表示設定が存在しない辞書フォントを参照しています (${ov.values.dictFontId})。`);
+    }
+    if (
+      ov.values?.jaFontId &&
+      !ov.values.jaFontId.startsWith('builtin:') &&
+      !fontIdSet.has(ov.values.jaFontId)
+    ) {
+      errors.push(`表示設定が存在しない和訳フォントを参照しています (${ov.values.jaFontId})。`);
     }
   }
 
@@ -1109,6 +1124,9 @@ export async function restoreBackupZip(params: {
       }
       if (next.dictFontId && fontIdMap.has(next.dictFontId)) {
         next.dictFontId = fontIdMap.get(next.dictFontId);
+      }
+      if (next.jaFontId && fontIdMap.has(next.jaFontId)) {
+        next.jaFontId = fontIdMap.get(next.jaFontId);
       }
       return next;
     };

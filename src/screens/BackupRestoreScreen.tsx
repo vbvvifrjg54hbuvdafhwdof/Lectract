@@ -114,7 +114,7 @@ export const BackupRestoreScreen: React.FC<BackupRestoreScreenProps> = ({
         className="hidden"
       />
 
-      <header className="safe-top shrink-0 border-b border-[#E2E2DC] bg-[#F8F8F6] dark:border-[#242934] dark:bg-[#0F1115]">
+      <header className="shrink-0 border-b border-[#E2E2DC] bg-[#F8F8F6] dark:border-[#242934] dark:bg-[#0F1115]">
         <div className="mx-auto flex h-14 max-w-4xl items-center gap-2 px-4">
           <button
             type="button"
@@ -127,7 +127,7 @@ export const BackupRestoreScreen: React.FC<BackupRestoreScreenProps> = ({
         </div>
       </header>
 
-      <main className="safe-bottom flex-1 overflow-y-auto px-4 pb-10">
+      <main className="flex-1 overflow-y-auto px-4 pb-10">
         <div className="mx-auto max-w-4xl space-y-6 py-5">
           {/* Export */}
           <section className="border-b border-[#E5E5DF] pb-5 dark:border-[#252A34]">

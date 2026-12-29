@@ -21,6 +21,11 @@ export function useTheme(themeMode: ThemeMode): boolean {
     const root = document.documentElement;
     if (isDark) root.classList.add('dark');
     else root.classList.remove('dark');
+
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', isDark ? '#0F1115' : '#F8F8F6');
+    }
   }, [isDark]);
 
   return isDark;

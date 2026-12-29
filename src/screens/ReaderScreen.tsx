@@ -3,20 +3,24 @@ import {
   ArrowLeft,
   BookMarked,
   Download,
+  Languages,
   Search,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { DictionaryResultsView } from '../components/DictionaryResultsView';
+import { TranslationManagerModal } from '../components/TranslationManagerModal';
 import {
   lookupDocAtOffset,
+  lookupDocRange,
   lookupManualQuery,
   registerDocumentInWorker,
   speakEnglishOffline,
   unregisterDocumentInWorker,
 } from '../engine/dictionaryStore';
 import { hexToRgba, resolveFontFamily } from '../engine/displaySettings';
-import { splitIntoParagraphBlocks } from '../engine/tokenizer';
+import { findTokenAtOffset, splitIntoParagraphBlocks } from '../engine/tokenizer';
+import { hasNonEmptyTranslation, splitTranslationLines } from '../engine/translation';
 import type {
   AppPreferences,
   DictionaryEntry,
@@ -47,6 +51,8 @@ interface ReaderScreenProps {
   onRegisterEntry: (entry: DictionaryEntry, autoRegistered: boolean, targetDocId?: string) => Promise<void>;
   onRegisterEntriesBatch: (entries: DictionaryEntry[], targetDocId: string) => Promise<void>;
   onUnregisterEntry: (normalizedHeadword: string) => Promise<void>;
+  onToggleTranslation: () => Promise<void>;
+  onSaveTranslation: (translationText: string | undefined) => Promise<void>;
   onNotify: (msg: string) => void;
 }
 
@@ -80,9 +86,10 @@ function resolveCharOffsetFromPoint(clientX: number, clientY: number): number | 
 
   if (!node) return null;
 
-  // Walk up to find the span holding data-start
+  // Walk up to find the span holding data-start (strictly ignoring translation lines)
   let el: HTMLElement | null =
     node.nodeType === Node.TEXT_NODE ? node.parentElement : (node as HTMLElement);
+  if (el?.closest('[data-translation-block="true"]')) return null;
   while (el && el.dataset.segStart === undefined) {
     el = el.parentElement;
   }
@@ -129,6 +136,18 @@ function resolveCharOffsetFromPoint(clientX: number, clientY: number): number | 
     return segStart + localOffset - 1;
   }
   return null;
+}
+
+function resolveWordBoundsAtPoint(
+  fullText: string,
+  clientX: number,
+  clientY: number
+): HighlightRange | null {
+  const offset = resolveCharOffsetFromPoint(clientX, clientY);
+  if (offset === null) return null;
+  const { token } = findTokenAtOffset(fullText, offset);
+  if (!token) return null;
+  return { start: token.start, end: token.end };
 }
 
 /**
@@ -259,6 +278,8 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   onRegisterEntry,
   onRegisterEntriesBatch,
   onUnregisterEntry,
+  onToggleTranslation,
+  onSaveTranslation,
   onNotify,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -272,6 +293,8 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   const [lookupResult, setLookupResult] = useState<LookupResult | null>(null);
   const [lookupLoading, setLookupLoading] = useState(false);
   const [highlightRange, setHighlightRange] = useState<HighlightRange | null>(null);
+  const [isRangeSelecting, setIsRangeSelecting] = useState(false);
+  const [translationModalOpen, setTranslationModalOpen] = useState(false);
   const [manualQuery, setManualQuery] = useState('');
   const [progressPct, setProgressPct] = useState(0);
 
@@ -289,8 +312,20 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     activeDocIdRef.current = doc.id;
   }, [doc.id]);
 
-  // Long-press pointer tracking
+  // Long-press + optional drag range selection pointer tracking
   const pressStateRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    timerId: number | null;
+    triggered: boolean;
+    moved: boolean;
+    anchorBounds: HighlightRange | null;
+    rangeBounds: HighlightRange | null;
+    isMultiWordDrag: boolean;
+    seq: number;
+  } | null>(null);
+  const togglePressRef = useRef<{
     pointerId: number;
     startX: number;
     startY: number;
@@ -335,10 +370,20 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   }, [ds.fullscreenReader]);
 
   const paragraphs = useMemo(() => splitIntoParagraphBlocks(doc.content), [doc.content]);
+  const jaLines = useMemo(
+    () => splitTranslationLines(doc.translationText),
+    [doc.translationText]
+  );
+  const hasTranslation = hasNonEmptyTranslation(doc.translationText);
+  const showTranslation = Boolean(doc.showTranslation);
 
   const enFont = useMemo(
     () => resolveFontFamily(ds.enFontId, importedFonts),
     [ds.enFontId, importedFonts]
+  );
+  const jaFont = useMemo(
+    () => resolveFontFamily(ds.jaFontId, importedFonts),
+    [ds.jaFontId, importedFonts]
   );
   const dictFont = useMemo(
     () => resolveFontFamily(ds.dictFontId, importedFonts),
@@ -435,6 +480,15 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     ds.enMarginLeftPx,
     ds.enMarginRightPx,
     ds.enTextAlign,
+    showTranslation,
+    doc.translationText,
+    ds.jaFontId,
+    ds.jaFontSizePx,
+    ds.jaFontWeight,
+    ds.jaLetterSpacingEm,
+    ds.jaLineHeight,
+    ds.enJaGapPx,
+    ds.jaNextEnGapPx,
     splitRatio,
     scrollToLogicalOffset,
   ]);
@@ -640,6 +694,87 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     ]
   );
 
+  // Range-selection idiom lookup (triggered when dragging across 2+ words after long-press).
+  // Registers ONLY matched idiom entries — never the initially pressed single word or constituents.
+  const executeRangeLookup = useCallback(
+    async (startOffset: number, endOffset: number, preallocatedSeq?: number) => {
+      const seq = preallocatedSeq ?? ++lookupSeqRef.current;
+      const docIdAtStart = activeDocIdRef.current;
+      const docVerAtStart = docVersionRef.current;
+      setLookupLoading(true);
+      try {
+        const res = await lookupDocRange({
+          docId: docIdAtStart,
+          docVersion: docVerAtStart,
+          startOffset,
+          endOffset,
+          fullTextFallback: doc.content,
+          activeDictId: prefs.activeDictId,
+          externalDicts,
+          requestId: seq,
+        });
+
+        if (seq !== lookupSeqRef.current || docIdAtStart !== activeDocIdRef.current) {
+          return;
+        }
+
+        if (dictScrollRef.current) dictScrollRef.current.scrollTop = 0;
+        setHighlightRange(res.highlightRange ?? { start: startOffset, end: endOffset });
+        setLookupResult(res);
+
+        if (!res.notFound && !res.errorMessage && res.entries.length > 0) {
+          if (prefs.hapticFeedback && typeof navigator.vibrate === 'function') {
+            navigator.vibrate(18);
+          }
+          const autoEntries = res.entries.filter((e) => !e.isReferenceOnly);
+          if (autoEntries.length > 0) {
+            await onRegisterEntriesBatch(autoEntries, docIdAtStart);
+          }
+        }
+      } catch (err) {
+        if (seq === lookupSeqRef.current) {
+          onNotify(err instanceof Error ? err.message : '熟語検索中にエラーが発生しました。');
+        }
+      } finally {
+        if (seq === lookupSeqRef.current) {
+          setLookupLoading(false);
+        }
+      }
+    },
+    [
+      doc.content,
+      prefs.activeDictId,
+      prefs.hapticFeedback,
+      externalDicts,
+      onRegisterEntriesBatch,
+      onNotify,
+    ]
+  );
+
+  // Prevent native touch scrolling while actively dragging a word range after long-press
+  useEffect(() => {
+    const scroller = readerScrollRef.current;
+    if (!scroller) return;
+    const onTouchMove = (ev: TouchEvent) => {
+      if (pressStateRef.current?.triggered) {
+        ev.preventDefault();
+      }
+    };
+    scroller.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => {
+      scroller.removeEventListener('touchmove', onTouchMove);
+    };
+  }, []);
+
+  // Cleanup translation toggle long-press timer on unmount
+  useEffect(() => {
+    return () => {
+      if (togglePressRef.current?.timerId !== null && togglePressRef.current?.timerId !== undefined) {
+        window.clearTimeout(togglePressRef.current.timerId);
+      }
+    };
+  }, []);
+
   // Manual search (bypasses context idioms, clears highlight, auto-registers ALL hits)
   const executeManualSearch = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -694,23 +829,163 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     clearPressTimer();
     const startX = e.clientX;
     const startY = e.clientY;
+    const targetEl = e.target instanceof HTMLElement ? e.target : null;
+    const startedOnTranslation = Boolean(targetEl?.closest('[data-translation-block="true"]'));
+    const delayMs = Math.max(50, prefs.longPressMs);
+
+    const timerId = startedOnTranslation
+      ? null
+      : window.setTimeout(() => {
+          const ps = pressStateRef.current;
+          if (!ps || ps.moved || ps.triggered) return;
+          ps.timerId = null;
+
+          const bounds = resolveWordBoundsAtPoint(doc.content, startX, startY);
+          if (!bounds) {
+            ps.triggered = true;
+            return;
+          }
+
+          const seq = ++lookupSeqRef.current;
+          ps.triggered = true;
+          ps.anchorBounds = bounds;
+          ps.rangeBounds = bounds;
+          ps.isMultiWordDrag = false;
+          ps.seq = seq;
+          setIsRangeSelecting(true);
+          setHighlightRange(bounds);
+          emitPerf('longPressFired', seq);
+
+          if (prefs.hapticFeedback && typeof navigator.vibrate === 'function') {
+            navigator.vibrate(14);
+          }
+
+          try {
+            readerScrollRef.current?.setPointerCapture(ps.pointerId);
+          } catch {
+            // Pointer capture may not be supported for synthetic touch events
+          }
+        }, delayMs);
+
+    pressStateRef.current = {
+      pointerId: e.pointerId,
+      startX,
+      startY,
+      timerId,
+      triggered: false,
+      moved: false,
+      anchorBounds: null,
+      rangeBounds: null,
+      isMultiWordDrag: false,
+      seq: 0,
+    };
+  };
+
+  const handleReaderPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const ps = pressStateRef.current;
+    if (!ps || ps.pointerId !== e.pointerId) return;
+
+    if (!ps.triggered) {
+      const dx = e.clientX - ps.startX;
+      const dy = e.clientY - ps.startY;
+      if (Math.hypot(dx, dy) > prefs.longPressMoveCancelPx) {
+        ps.moved = true;
+        clearPressTimer();
+      }
+      return;
+    }
+
+    // Active range selection after long-press: block scroll & snap selection to word bounds
+    if (ps.anchorBounds) {
+      e.preventDefault();
+      const hoverBounds = resolveWordBoundsAtPoint(doc.content, e.clientX, e.clientY);
+      if (hoverBounds) {
+        const nextStart = Math.min(ps.anchorBounds.start, hoverBounds.start);
+        const nextEnd = Math.max(ps.anchorBounds.end, hoverBounds.end);
+        const prev = ps.rangeBounds;
+        if (!prev || prev.start !== nextStart || prev.end !== nextEnd) {
+          const nextRange = { start: nextStart, end: nextEnd };
+          ps.rangeBounds = nextRange;
+          ps.isMultiWordDrag =
+            nextStart < ps.anchorBounds.start || nextEnd > ps.anchorBounds.end;
+          setHighlightRange(nextRange);
+        }
+      }
+    }
+  };
+
+  const releasePointerCaptureSafe = (pointerId: number) => {
+    try {
+      const scroller = readerScrollRef.current;
+      if (scroller && scroller.hasPointerCapture(pointerId)) {
+        scroller.releasePointerCapture(pointerId);
+      }
+    } catch {
+      // Ignore synthetic pointer capture release errors
+    }
+  };
+
+  const handleReaderPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const ps = pressStateRef.current;
+    if (!ps || ps.pointerId !== e.pointerId) return;
+    clearPressTimer();
+    releasePointerCaptureSafe(e.pointerId);
+    setIsRangeSelecting(false);
+    pressStateRef.current = null;
+
+    if (ps.triggered && ps.anchorBounds) {
+      if (ps.isMultiWordDrag && ps.rangeBounds) {
+        void executeRangeLookup(ps.rangeBounds.start, ps.rangeBounds.end, ps.seq);
+      } else {
+        void executeLongPressLookup(ps.anchorBounds.start, ps.seq);
+      }
+      return;
+    }
+
+    if (!ps.moved && !ps.triggered) {
+      // Short tap toggles overlay control menu WITHOUT shifting text
+      setMenuVisible((v) => !v);
+    }
+  };
+
+  const handleReaderPointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    const ps = pressStateRef.current;
+    if (!ps || ps.pointerId !== e.pointerId) return;
+    clearPressTimer();
+    releasePointerCaptureSafe(e.pointerId);
+    setIsRangeSelecting(false);
+    pressStateRef.current = null;
+  };
+
+  // Long-press-only handlers for Japanese translation visibility toggle button
+  const clearTogglePressTimer = () => {
+    const tp = togglePressRef.current;
+    if (tp?.timerId !== null && tp?.timerId !== undefined) {
+      window.clearTimeout(tp.timerId);
+      tp.timerId = null;
+    }
+  };
+
+  const handleToggleTranslationPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.stopPropagation();
+    clearTogglePressTimer();
+    const startX = e.clientX;
+    const startY = e.clientY;
     const delayMs = Math.max(50, prefs.longPressMs);
 
     const timerId = window.setTimeout(() => {
-      const ps = pressStateRef.current;
-      if (!ps || ps.moved || ps.triggered) return;
-      ps.triggered = true;
-      ps.timerId = null;
-
-      const offset = resolveCharOffsetFromPoint(startX, startY);
-      if (offset !== null) {
-        const seq = ++lookupSeqRef.current;
-        emitPerf('longPressFired', seq);
-        void executeLongPressLookup(offset, seq);
+      const tp = togglePressRef.current;
+      if (!tp || tp.moved || tp.triggered) return;
+      tp.triggered = true;
+      tp.timerId = null;
+      if (prefs.hapticFeedback && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(18);
       }
+      void onToggleTranslation();
     }, delayMs);
 
-    pressStateRef.current = {
+    togglePressRef.current = {
       pointerId: e.pointerId,
       startX,
       startY,
@@ -720,33 +995,31 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     };
   };
 
-  const handleReaderPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const ps = pressStateRef.current;
-    if (!ps || ps.pointerId !== e.pointerId) return;
-    const dx = e.clientX - ps.startX;
-    const dy = e.clientY - ps.startY;
-    if (Math.hypot(dx, dy) > prefs.longPressMoveCancelPx) {
-      ps.moved = true;
-      clearPressTimer();
+  const handleToggleTranslationPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const tp = togglePressRef.current;
+    if (!tp || tp.pointerId !== e.pointerId) return;
+    if (Math.hypot(e.clientX - tp.startX, e.clientY - tp.startY) > prefs.longPressMoveCancelPx) {
+      tp.moved = true;
+      clearTogglePressTimer();
     }
   };
 
-  const handleReaderPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    const ps = pressStateRef.current;
-    if (!ps || ps.pointerId !== e.pointerId) return;
-    clearPressTimer();
-    if (!ps.moved && !ps.triggered) {
-      // Short tap toggles overlay control menu WITHOUT shifting text
-      setMenuVisible((v) => !v);
+  const handleToggleTranslationPointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const tp = togglePressRef.current;
+    if (!tp || tp.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+    clearTogglePressTimer();
+    if (!tp.moved && !tp.triggered) {
+      onNotify('和訳の表示切替は長押しで行います。');
     }
-    pressStateRef.current = null;
+    togglePressRef.current = null;
   };
 
-  const handleReaderPointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
-    const ps = pressStateRef.current;
-    if (!ps || ps.pointerId !== e.pointerId) return;
-    clearPressTimer();
-    pressStateRef.current = null;
+  const handleToggleTranslationPointerCancel = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const tp = togglePressRef.current;
+    if (!tp || tp.pointerId !== e.pointerId) return;
+    clearTogglePressTimer();
+    togglePressRef.current = null;
   };
 
   // Resizable divider drag handlers
@@ -801,7 +1074,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
       {menuVisible && (
         <header
           data-testid="reader-menu"
-          className="safe-top absolute inset-x-0 top-0 z-40 border-b border-[#D8D8D2]/90 bg-white/95 text-[#14171D] shadow-sm backdrop-blur-sm dark:border-[#2E3442]/90 dark:bg-[#14171E]/95 dark:text-[#E8EAF0]"
+          className="absolute inset-x-0 top-0 z-40 border-b border-[#D8D8D2]/90 bg-white/95 text-[#14171D] shadow-sm backdrop-blur-sm dark:border-[#2E3442]/90 dark:bg-[#14171E]/95 dark:text-[#E8EAF0]"
         >
           <div className="flex h-13 items-center justify-between gap-2 px-3">
             <div className="flex min-w-0 items-center gap-1.5">
@@ -886,6 +1159,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             letterSpacing: `${ds.enLetterSpacingEm}em`,
             wordSpacing: `${ds.enWordSpacingEm}em`,
             textAlign: ds.enTextAlign,
+            touchAction: isRangeSelecting ? 'none' : undefined,
           }}
         >
           {paragraphs.map((p) => {
@@ -902,26 +1176,52 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
               );
             }
 
-            // Single-occurrence highlight ONLY (zero width/height/layout change)
+            const jaLine = showTranslation ? (jaLines[p.index] ?? '') : '';
+            const hasJa = showTranslation && jaLine.trim().length > 0;
+            const enMarginBottom = hasJa ? `${ds.enJaGapPx}px` : `${ds.enParagraphSpacingPx}px`;
+
+            // Single-occurrence or drag-range highlight (zero width/height/layout change)
             const hasHighlight =
               highlightRange !== null &&
               highlightRange.end > p.start &&
               highlightRange.start < p.end;
 
+            const jaBlock = hasJa ? (
+              <div
+                data-translation-block="true"
+                data-testid="reader-translation-line"
+                className="select-none whitespace-pre-wrap break-words"
+                style={{
+                  marginTop: 0,
+                  marginBottom: `${ds.jaNextEnGapPx}px`,
+                  fontFamily: jaFont.cssFamily,
+                  fontSize: `${ds.jaFontSizePx}px`,
+                  fontWeight: ds.jaFontWeight,
+                  color: ds.jaTextColor,
+                  letterSpacing: `${ds.jaLetterSpacingEm}em`,
+                  lineHeight: ds.jaLineHeight,
+                }}
+              >
+                {jaLine}
+              </div>
+            ) : null;
+
             if (!hasHighlight) {
               return (
-                <p
-                  key={p.index}
-                  data-p-start={p.start}
-                  data-p-end={p.end}
-                  className="whitespace-pre-wrap break-words"
-                  style={{
-                    marginTop: 0,
-                    marginBottom: `${ds.enParagraphSpacingPx}px`,
-                  }}
-                >
-                  <span data-seg-start={p.start}>{p.text}</span>
-                </p>
+                <React.Fragment key={p.index}>
+                  <p
+                    data-p-start={p.start}
+                    data-p-end={p.end}
+                    className="whitespace-pre-wrap break-words"
+                    style={{
+                      marginTop: 0,
+                      marginBottom: enMarginBottom,
+                    }}
+                  >
+                    <span data-seg-start={p.start}>{p.text}</span>
+                  </p>
+                  {jaBlock}
+                </React.Fragment>
               );
             }
 
@@ -932,29 +1232,31 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             const after = p.text.slice(relEnd);
 
             return (
-              <p
-                key={p.index}
-                data-p-start={p.start}
-                data-p-end={p.end}
-                className="whitespace-pre-wrap break-words"
-                style={{
-                  marginTop: 0,
-                  marginBottom: `${ds.enParagraphSpacingPx}px`,
-                }}
-              >
-                {before && <span data-seg-start={p.start}>{before}</span>}
-                <span
-                  data-seg-start={p.start + relStart}
-                  data-testid="reader-highlight"
+              <React.Fragment key={p.index}>
+                <p
+                  data-p-start={p.start}
+                  data-p-end={p.end}
+                  className="whitespace-pre-wrap break-words"
                   style={{
-                    backgroundColor: highlightBg,
-                    borderRadius: '2px',
+                    marginTop: 0,
+                    marginBottom: enMarginBottom,
                   }}
                 >
-                  {mid}
-                </span>
-                {after && <span data-seg-start={p.start + relEnd}>{after}</span>}
-              </p>
+                  {before && <span data-seg-start={p.start}>{before}</span>}
+                  <span
+                    data-seg-start={p.start + relStart}
+                    data-testid="reader-highlight"
+                    style={{
+                      backgroundColor: highlightBg,
+                      borderRadius: '2px',
+                    }}
+                  >
+                    {mid}
+                  </span>
+                  {after && <span data-seg-start={p.start + relEnd}>{after}</span>}
+                </p>
+                {jaBlock}
+              </React.Fragment>
             );
           })}
         </div>
@@ -1033,7 +1335,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
           data-testid="dict-scroll"
           data-lookup-id={lookupResult?.requestId ?? 0}
           data-lookup-loading={lookupLoading ? 'true' : 'false'}
-          className={`safe-bottom flex-1 overflow-y-auto overflow-x-hidden overscroll-contain ${
+          className={`flex-1 overflow-y-auto overflow-x-hidden overscroll-contain ${
             ds.dictShowScrollbar ? '' : 'no-scrollbar'
           }`}
           style={{
@@ -1071,6 +1373,61 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
           )}
         </div>
       </section>
+
+      {/* Overlay Bottom Operation Bar (does NOT shift text or change pane heights) */}
+      {menuVisible && (
+        <div
+          data-testid="reader-bottom-bar"
+          className="absolute inset-x-0 bottom-0 z-40 border-t border-[#D8D8D2]/90 bg-white/95 text-[#14171D] shadow-sm backdrop-blur-sm dark:border-[#2E3442]/90 dark:bg-[#14171E]/95 dark:text-[#E8EAF0]"
+        >
+          <div className="flex h-12 items-center justify-between gap-2 px-3">
+            <button
+              type="button"
+              data-testid="translation-toggle-btn"
+              data-translation-visible={showTranslation ? 'true' : 'false'}
+              aria-pressed={showTranslation}
+              onPointerDown={handleToggleTranslationPointerDown}
+              onPointerMove={handleToggleTranslationPointerMove}
+              onPointerUp={handleToggleTranslationPointerUp}
+              onPointerCancel={handleToggleTranslationPointerCancel}
+              onContextMenu={(e) => e.preventDefault()}
+              title="長押しで和訳の表示/非表示を切替"
+              className={`inline-flex touch-none select-none items-center gap-1.5 whitespace-nowrap shrink-0 rounded border px-3 py-1.5 text-xs font-medium transition-colors ${
+                showTranslation
+                  ? 'border-[#1F2A44] bg-[#1F2A44] text-white dark:border-[#5A7BE0] dark:bg-[#3A518C]'
+                  : 'border-[#D2D4D9] bg-white text-[#32363F] hover:bg-[#EFEFEA] dark:border-[#323846] dark:bg-[#161921] dark:text-[#CFD4DE] dark:hover:bg-[#232731]'
+              }`}
+            >
+              <Languages className="h-3.5 w-3.5" />
+              {showTranslation ? '和訳: ON' : '和訳: OFF'}
+              <span className="text-[10px] opacity-75">（長押し）</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="translation-manage-btn"
+              onClick={() => setTranslationModalOpen(true)}
+              className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded border border-[#D2D4D9] bg-white px-3 py-1.5 text-xs text-[#32363F] hover:bg-[#EFEFEA] dark:border-[#323846] dark:bg-[#161921] dark:text-[#CFD4DE] dark:hover:bg-[#232731]"
+            >
+              和訳管理
+              {hasTranslation && (
+                <span className="tabular-nums opacity-70">（登録済）</span>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {translationModalOpen && (
+        <TranslationManagerModal
+          docTitle={doc.title}
+          enContent={doc.content}
+          initialTranslation={doc.translationText ?? ''}
+          onSave={onSaveTranslation}
+          onClose={() => setTranslationModalOpen(false)}
+          onNotify={onNotify}
+        />
+      )}
     </div>
   );
 };
