@@ -1985,11 +1985,11 @@ test.describe('Lextract Strict Core Web Workflows', () => {
       page.locator('[data-testid="dict-entry-card"][data-headword="come up with"]')
     ).toBeVisible({ timeout: 20_000 });
 
-    // 5. Cross-line drag: "took" (line 6) -> "in" (line 7; occ=3 because "meeting" contains "in" on lines 3 & 5) -> "take part in"
+    // 5. Cross-line drag: "took" (line 6) -> "in" (line 7; occ=4 because "meeting"/"into"/"meeting" contain "in" on lines 3-5) -> "take part in"
     const lookupIdBeforeCrossLine = await page
       .getByTestId('dict-scroll')
       .getAttribute('data-lookup-id');
-    await dragRange('took', 1, 'in', 3);
+    await dragRange('took', 1, 'in', 4);
     await expect
       .poll(async () => page.getByTestId('dict-scroll').getAttribute('data-lookup-id'), {
         timeout: 20_000,
