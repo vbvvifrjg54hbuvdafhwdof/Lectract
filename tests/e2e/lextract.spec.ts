@@ -1474,10 +1474,12 @@ test.describe('Lextract Strict Core Web Workflows', () => {
     await page.getByTestId('open-global-settings').click();
     await page.getByRole('button', { name: /バックアップ・復元/ }).click();
 
-    // ID-CONFLICT MERGE: Mutate one existing doc under the SAME ID with DIFFERENT content -> merge!
+    // ID-CONFLICT MERGE: Mutate one existing doc under the SAME ID with DIFFERENT content (and matching hash) -> merge!
     const existingDocId = String(afterOverwrite.documents[0].id);
+    const conflictContent = 'Different body text causing ID conflict.';
+    const conflictHash = sha256(Buffer.from(conflictContent, 'utf-8'));
     await page.evaluate(
-      async ({ dbName, docId }) => {
+      async ({ dbName, docId, conflictContent, conflictHash }) => {
         const db = await new Promise<IDBDatabase>((resolve, reject) => {
           const r = indexedDB.open(dbName);
           r.onsuccess = () => resolve(r.result);
@@ -1490,7 +1492,9 @@ test.describe('Lextract Strict Core Web Workflows', () => {
             getReq.onsuccess = () => {
               const rec = getReq.result;
               rec.title = 'CONFLICTING_TITLE';
-              rec.content = 'Different body text causing ID conflict.';
+              rec.content = conflictContent;
+              rec.contentHash = conflictHash;
+              rec.rawBytes = new TextEncoder().encode(conflictContent).buffer;
               rec.updatedAt = Date.now() + 10_000;
               tx.objectStore('documents').put(rec);
             };
@@ -1501,7 +1505,7 @@ test.describe('Lextract Strict Core Web Workflows', () => {
           db.close();
         }
       },
-      { dbName: DB_NAME, docId: existingDocId }
+      { dbName: DB_NAME, docId: existingDocId, conflictContent, conflictHash }
     );
 
     await page.getByTestId('backup-zip-input').setInputFiles({
