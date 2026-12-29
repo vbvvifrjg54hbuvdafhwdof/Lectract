@@ -1,18 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Check, ClipboardCopy, Trash2, Upload, X } from 'lucide-react';
 import {
-  AlertTriangle,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  ClipboardCopy,
-  Trash2,
-  Upload,
-  X,
-} from 'lucide-react';
-import {
-  buildFullTranslationPromptChunks,
   buildMissingSentencesPrompt,
-  getShortDocHash,
+  buildTranslationPrompts,
+  getSavedSentenceTranslation,
   parseAndValidateAiTranslationImport,
 } from '../engine/aiTranslation';
 import { decodeTextBytes, detectCharset } from '../engine/charsetDetector';
@@ -22,6 +13,7 @@ import {
   normalizeTranslationLineEndings,
 } from '../engine/translation';
 import type {
+  AiPromptSplitMode,
   AiTranslationData,
   AiTranslationImportReport,
   DocumentItem,
@@ -37,6 +29,8 @@ interface TranslationManagerModalProps {
   onClose: () => void;
   onNotify: (msg: string) => void;
 }
+
+const WORD_SPLIT_PRESETS = [5000, 3000, 2000, 1000];
 
 async function copyTextSafe(text: string): Promise<boolean> {
   try {
@@ -72,12 +66,14 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
   onNotify,
 }) => {
   const [tab, setTab] = useState<'ai' | 'review' | 'legacy'>(initialTab);
+  const [splitMode, setSplitMode] = useState<AiPromptSplitMode>('none');
+  const [wordsPerPrompt, setWordsPerPrompt] = useState<number>(3000);
+  const [promptCount, setPromptCount] = useState<number>(2);
   const [pasteInput, setPasteInput] = useState('');
   const [importMode, setImportMode] = useState<'replace' | 'merge'>('replace');
   const [importReport, setImportReport] = useState<AiTranslationImportReport | null>(null);
   const [copiedPart, setCopiedPart] = useState<string | null>(null);
-  const [expandedSentenceId, setExpandedSentenceId] = useState<string | null>(null);
-  const [editingSentenceId, setEditingSentenceId] = useState<string | null>(null);
+  const [editingSentenceId, setEditingSentenceId] = useState<number | null>(null);
   const [editingSentenceJa, setEditingSentenceJa] = useState('');
   const [legacyDraft, setLegacyDraft] = useState(doc.translationText ?? '');
   const [saving, setSaving] = useState(false);
@@ -87,14 +83,19 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
   const legacyFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const sentences = useMemo(() => segmentEnglishDocument(doc.content), [doc.content]);
+  const totalWords = useMemo(
+    () => sentences.reduce((sum, s) => sum + s.wordCount, 0),
+    [sentences]
+  );
+
   const promptChunks = useMemo(
     () =>
-      buildFullTranslationPromptChunks({
-        docTitle: doc.title,
-        contentHash: doc.contentHash,
-        sentences,
+      buildTranslationPrompts(sentences, {
+        mode: splitMode,
+        wordsPerPrompt,
+        promptCount,
       }),
-    [doc.title, doc.contentHash, sentences]
+    [sentences, splitMode, wordsPerPrompt, promptCount]
   );
 
   const validAiData =
@@ -105,27 +106,17 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
   const translatedCount = useMemo(
     () =>
       validAiData
-        ? sentences.filter((s) => Boolean(validAiData.sentences[s.id]?.ja?.trim())).length
+        ? sentences.filter((s) => Boolean(getSavedSentenceTranslation(validAiData, s.id)?.ja?.trim()))
+            .length
         : 0,
     [sentences, validAiData]
-  );
-
-  const phraseCount = useMemo(
-    () =>
-      validAiData
-        ? Object.values(validAiData.sentences).reduce(
-            (sum, s) => sum + (Array.isArray(s.phrases) ? s.phrases.length : 0),
-            0
-          )
-        : 0,
-    [validAiData]
   );
 
   const missingSentenceIds = useMemo(
     () =>
       validAiData
         ? sentences
-            .filter((s) => !validAiData.sentences[s.id]?.ja?.trim())
+            .filter((s) => !getSavedSentenceTranslation(validAiData, s.id)?.ja?.trim())
             .map((s) => s.id)
         : sentences.map((s) => s.id),
     [sentences, validAiData]
@@ -144,7 +135,7 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
     const ok = await copyTextSafe(text);
     if (ok) {
       setCopiedPart(partKey);
-      onNotify(`${label}をクリップボードにコピーしました。ChatGPTやGemini等に貼り付けてください。`);
+      onNotify(`${label}をコピーしました。ChatGPTやGemini等に貼り付けてください。`);
       window.setTimeout(() => setCopiedPart(null), 2200);
     } else {
       onNotify('クリップボードへのコピーに失敗しました。');
@@ -173,12 +164,10 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
       setPasteInput('');
       if (report.missingSentenceIds.length > 0) {
         onNotify(
-          `${report.importedSentenceCount}文・語句${report.importedPhraseCount}件を取り込みました（未翻訳 ${report.missingSentenceIds.length}文）。`
+          `${report.importedSentenceCount}文を取り込みました（未翻訳 ${report.missingSentenceIds.length}文）。`
         );
       } else {
-        onNotify(
-          `${report.importedSentenceCount}文・語句${report.importedPhraseCount}件をすべて取り込みました。`
-        );
+        onNotify(`${report.importedSentenceCount}文をすべて取り込みました。`);
       }
     } finally {
       setSaving(false);
@@ -215,23 +204,22 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
     }
   };
 
-  const handleSaveSentenceEdit = async (sentenceId: string) => {
+  const handleSaveSentenceEdit = async (sentenceId: number) => {
     if (!validAiData) return;
     const target = sentences.find((s) => s.id === sentenceId);
     if (!target) return;
     const trimmed = editingSentenceJa.trim();
     const nextSentences = { ...validAiData.sentences };
+    delete nextSentences[`S${String(sentenceId).padStart(3, '0')}`];
     if (!trimmed) {
-      delete nextSentences[sentenceId];
+      delete nextSentences[String(sentenceId)];
     } else {
-      const prev = nextSentences[sentenceId];
-      nextSentences[sentenceId] = {
+      nextSentences[String(sentenceId)] = {
         id: sentenceId,
         startOffset: target.startOffset,
         endOffset: target.endOffset,
         en: target.normalizedText,
         ja: trimmed,
-        phrases: prev?.phrases ?? [],
         updatedAt: Date.now(),
       };
     }
@@ -244,30 +232,7 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
         false
       );
       setEditingSentenceId(null);
-      onNotify(`${sentenceId} の和訳を更新しました。`);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleDeletePhrase = async (sentenceId: string, startOffset: number, endOffset: number) => {
-    if (!validAiData || !validAiData.sentences[sentenceId]) return;
-    const rec = validAiData.sentences[sentenceId];
-    const nextPhrases = rec.phrases.filter(
-      (p) => !(p.startOffset === startOffset && p.endOffset === endOffset)
-    );
-    const nextData: AiTranslationData = {
-      ...validAiData,
-      sentences: {
-        ...validAiData.sentences,
-        [sentenceId]: { ...rec, phrases: nextPhrases, updatedAt: Date.now() },
-      },
-      updatedAt: Date.now(),
-    };
-    setSaving(true);
-    try {
-      await onSaveAiTranslation(nextData, false);
-      onNotify('語句対応を削除しました。');
+      onNotify(`文ID ${sentenceId} の和訳を更新しました。`);
     } finally {
       setSaving(false);
     }
@@ -309,14 +274,10 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
         {/* Header */}
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#E5E5DF] px-4 py-3 dark:border-[#252A34]">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="truncate text-sm font-semibold">AI翻訳・和訳管理</h2>
-              <span className="rounded border border-[#D2D4D9] bg-[#F8F8F6] px-1.5 py-0.5 font-mono text-[10px] text-[#555B66] dark:border-[#323846] dark:bg-[#1E232D] dark:text-[#B0B7C5]">
-                {getShortDocHash(doc.contentHash)}
-              </span>
-            </div>
+            <h2 className="truncate text-sm font-semibold">AI翻訳・和訳管理</h2>
             <div className="truncate text-xs text-[#6B707B] dark:text-[#8E96A6]">
-              {doc.title} · 全{sentences.length}文 / 翻訳済{translatedCount}文 / 語句対応{phraseCount}件
+              {doc.title} · 約{totalWords.toLocaleString()}語 / 全{sentences.length}文 / 翻訳済
+              {translatedCount}文
             </div>
           </div>
           <button
@@ -373,24 +334,126 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
         <div className="min-h-0 flex-1 overflow-y-auto p-4 text-xs">
           {tab === 'ai' && (
             <div className="space-y-4">
-              {/* Step 1: Copy prompt */}
+              {/* Step 1: Copy prompt with user-selected split mode */}
               <div
                 data-testid="ai-prompt-panel"
-                className="rounded border border-[#E0E0DA] bg-[#F8F8F6] p-3.5 dark:border-[#2C313C] dark:bg-[#11141B]"
+                className="space-y-3 rounded border border-[#E0E0DA] bg-[#F8F8F6] p-3.5 dark:border-[#2C313C] dark:bg-[#11141B]"
               >
                 <div className="font-semibold text-[#14171D] dark:text-[#E8EAF0]">
-                  1. 翻訳用プロンプトをコピー（API不要・無料）
+                  1. 翻訳用プロンプトをコピー（API不要・一文一訳）
                 </div>
-                <p className="mt-1 leading-relaxed text-[#5E6470] dark:text-[#969EAE]">
-                  下のボタンを押してプロンプトをコピーし、普段お使いの ChatGPT・Gemini などに貼り付けてください。出力されたJSONをそのまま手順2に貼り付けるだけで、一文ごとの和訳と語句対応を一括登録できます。
-                </p>
 
-                <div className="mt-3 flex flex-wrap gap-2">
+                {/* Split mode controls */}
+                <div className="space-y-2 rounded border border-[#E5E5DF] bg-white p-2.5 dark:border-[#252A34] dark:bg-[#161921]">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5">
+                      <input
+                        type="radio"
+                        name="prompt-split-mode"
+                        data-testid="split-mode-none"
+                        checked={splitMode === 'none'}
+                        onChange={() => setSplitMode('none')}
+                        className="accent-[#1F2A44] dark:accent-[#5A7BE0]"
+                      />
+                      <span>分割なし（1個）</span>
+                    </label>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5">
+                      <input
+                        type="radio"
+                        name="prompt-split-mode"
+                        data-testid="split-mode-words"
+                        checked={splitMode === 'byWords'}
+                        onChange={() => setSplitMode('byWords')}
+                        className="accent-[#1F2A44] dark:accent-[#5A7BE0]"
+                      />
+                      <span>語数ごとに分割</span>
+                    </label>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5">
+                      <input
+                        type="radio"
+                        name="prompt-split-mode"
+                        data-testid="split-mode-count"
+                        checked={splitMode === 'byCount'}
+                        onChange={() => setSplitMode('byCount')}
+                        className="accent-[#1F2A44] dark:accent-[#5A7BE0]"
+                      />
+                      <span>プロンプト数を指定</span>
+                    </label>
+                  </div>
+
+                  {splitMode === 'byWords' && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <span className="text-[11px] text-[#5E6470] dark:text-[#9AA2B2]">
+                        1プロンプトあたり:
+                      </span>
+                      {WORD_SPLIT_PRESETS.map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setWordsPerPrompt(preset)}
+                          className={`rounded border px-2 py-0.5 text-[11px] tabular-nums ${
+                            wordsPerPrompt === preset
+                              ? 'border-[#1F2A44] bg-[#1F2A44] text-white dark:border-[#5A7BE0] dark:bg-[#3A518C]'
+                              : 'border-[#D2D4D9] bg-white hover:bg-[#EFEFEA] dark:border-[#323846] dark:bg-[#0F1115]'
+                          }`}
+                        >
+                          {preset.toLocaleString()}語
+                        </button>
+                      ))}
+                      <input
+                        type="number"
+                        data-testid="split-words-input"
+                        min={100}
+                        step={500}
+                        value={wordsPerPrompt}
+                        onChange={(e) =>
+                          setWordsPerPrompt(Math.max(100, Number(e.target.value) || 1000))
+                        }
+                        className="w-24 rounded border border-[#D2D4D9] bg-white px-2 py-0.5 text-[11px] tabular-nums dark:border-[#323846] dark:bg-[#0F1115]"
+                      />
+                      <span className="text-[11px] text-[#5E6470] dark:text-[#9AA2B2]">語</span>
+                    </div>
+                  )}
+
+                  {splitMode === 'byCount' && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <span className="text-[11px] text-[#5E6470] dark:text-[#9AA2B2]">
+                        分割数:
+                      </span>
+                      <input
+                        type="number"
+                        data-testid="split-count-input"
+                        min={1}
+                        max={Math.max(1, sentences.length)}
+                        value={promptCount}
+                        onChange={(e) =>
+                          setPromptCount(
+                            Math.max(1, Math.min(sentences.length, Number(e.target.value) || 1))
+                          )
+                        }
+                        className="w-20 rounded border border-[#D2D4D9] bg-white px-2 py-0.5 text-[11px] tabular-nums dark:border-[#323846] dark:bg-[#0F1115]"
+                      />
+                      <span className="text-[11px] text-[#5E6470] dark:text-[#9AA2B2]">
+                        個（文の途中で切らず均等に分割）
+                      </span>
+                    </div>
+                  )}
+
+                  <div
+                    data-testid="ai-prompt-count-summary"
+                    className="text-[11px] tabular-nums text-[#5E6470] dark:text-[#9AA2B2]"
+                  >
+                    生成されるプロンプト数: {promptChunks.length}個（全{sentences.length}文・約
+                    {totalWords.toLocaleString()}語）
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
                   {promptChunks.map((chunk) => {
                     const key = `part-${chunk.partIndex}`;
                     const label =
                       chunk.totalParts > 1
-                        ? `パート ${chunk.partIndex}/${chunk.totalParts} (${chunk.startId}〜${chunk.endId})`
+                        ? `パート ${chunk.partIndex}/${chunk.totalParts} (ID ${chunk.startId}〜${chunk.endId} / ${chunk.wordCount.toLocaleString()}語)`
                         : `AI翻訳プロンプトをコピー（全${sentences.length}文）`;
                     return (
                       <button
@@ -419,12 +482,7 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
                       type="button"
                       data-testid="copy-missing-prompt-btn"
                       onClick={() => {
-                        const prompt = buildMissingSentencesPrompt({
-                          docTitle: doc.title,
-                          contentHash: doc.contentHash,
-                          sentences,
-                          missingIds: missingSentenceIds,
-                        });
+                        const prompt = buildMissingSentencesPrompt(sentences, missingSentenceIds);
                         void handleCopyChunk(
                           'missing',
                           prompt,
@@ -444,8 +502,8 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
                 </div>
 
                 {promptChunks.length > 1 && (
-                  <p className="mt-2 text-[11px] text-[#6B707B] dark:text-[#8E96A6]">
-                    長文のため {promptChunks.length} パートに自動分割しました。各パートには前後の文脈（参照用）が含まれています。順番に取り込む場合は「差分統合」を選択してください。
+                  <p className="text-[11px] text-[#6B707B] dark:text-[#8E96A6]">
+                    複数パートを順番に取り込む場合は、手順2で「差分統合」を選択してください。
                   </p>
                 )}
               </div>
@@ -485,7 +543,7 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
                       onChange={() => setImportMode('replace')}
                       className="accent-[#1F2A44] dark:accent-[#5A7BE0]"
                     />
-                    <span>一括置換（既存の和訳をすべて置き換え）</span>
+                    <span>一括置換（既存の和訳を置き換え）</span>
                   </label>
                   <label className="inline-flex cursor-pointer items-center gap-1.5">
                     <input
@@ -495,7 +553,7 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
                       onChange={() => setImportMode('merge')}
                       className="accent-[#1F2A44] dark:accent-[#5A7BE0]"
                     />
-                    <span>差分統合（パート分割・未翻訳分を追加）</span>
+                    <span>差分統合（分割パート・未翻訳分を追加）</span>
                   </label>
                 </div>
 
@@ -504,7 +562,7 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
                   value={pasteInput}
                   onChange={(e) => setPasteInput(e.target.value)}
                   rows={8}
-                  placeholder="ChatGPTやGeminiの回答（```json ... ``` で囲まれた形式でもそのまま可）をここに貼り付けてください"
+                  placeholder='[{"id": 1, "ja": "..."}, {"id": 2, "ja": "..."}]（```json ... ``` 付き可）'
                   className="w-full resize-y rounded border border-[#D2D4D9] bg-white p-3 font-mono text-xs leading-relaxed focus:border-[#1F2A44] focus:outline-none dark:border-[#323846] dark:bg-[#0F1115] dark:focus:border-[#5A7BE0]"
                 />
 
@@ -534,13 +592,13 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
                   {importReport.ok ? (
                     <div className="space-y-1">
                       <div className="font-semibold">
-                        取り込み完了: {importReport.importedSentenceCount}文 / 語句対応{' '}
-                        {importReport.importedPhraseCount}件
+                        取り込み完了: {importReport.importedSentenceCount}文
                       </div>
                       {importReport.missingSentenceIds.length > 0 && (
                         <div className="text-[11px]">
                           未翻訳の文 ({importReport.missingSentenceIds.length}件):{' '}
-                          {importReport.missingSentenceIds.join(', ')}
+                          {importReport.missingSentenceIds.slice(0, 30).join(', ')}
+                          {importReport.missingSentenceIds.length > 30 ? ' ...' : ''}
                           （「未翻訳のみ再出力」ボタンで残りのみコピーできます）
                         </div>
                       )}
@@ -575,8 +633,7 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
                 </p>
               ) : (
                 sentences.map((s) => {
-                  const rec = validAiData?.sentences[s.id];
-                  const isExpanded = expandedSentenceId === s.id;
+                  const rec = getSavedSentenceTranslation(validAiData, s.id);
                   const isEditing = editingSentenceId === s.id;
                   return (
                     <div
@@ -589,7 +646,7 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
                             <span className="font-mono text-[11px] font-semibold text-[#1F2A44] dark:text-[#9CB3F0]">
                               {s.id}
                             </span>
-                            {rec ? (
+                            {rec?.ja ? (
                               <span className="text-[11px] text-[#1B6E42] dark:text-[#6EE7A8]">
                                 翻訳済
                               </span>
@@ -597,22 +654,6 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
                               <span className="text-[11px] text-[#9E6A03] dark:text-[#F5D27E]">
                                 未翻訳
                               </span>
-                            )}
-                            {rec && rec.phrases.length > 0 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setExpandedSentenceId(isExpanded ? null : s.id)
-                                }
-                                className="inline-flex items-center gap-0.5 text-[11px] text-[#555B66] hover:underline dark:text-[#9CA3B0]"
-                              >
-                                {isExpanded ? (
-                                  <ChevronDown className="h-3 w-3" />
-                                ) : (
-                                  <ChevronRight className="h-3 w-3" />
-                                )}
-                                語句対応 {rec.phrases.length}件
-                              </button>
                             )}
                           </div>
                           <div className="mt-1 break-words text-[#14171D] dark:text-[#E8EAF0]">
@@ -664,36 +705,6 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
                           {rec.ja}
                         </div>
                       ) : null}
-
-                      {isExpanded && rec && rec.phrases.length > 0 && (
-                        <ul className="mt-2 space-y-1 border-t border-[#ECECE6] pt-2 dark:border-[#252A34]">
-                          {rec.phrases.map((p) => (
-                            <li
-                              key={`${p.startOffset}:${p.endOffset}`}
-                              className="flex items-start justify-between gap-2 text-[11px]"
-                            >
-                              <div className="min-w-0 break-words">
-                                <span className="font-mono opacity-60">
-                                  [{p.startTokenId}–{p.endTokenId}]
-                                </span>{' '}
-                                <span className="font-medium">{p.en}</span>
-                                <span className="mx-1.5 opacity-50">→</span>
-                                <span>{p.ja}</span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void handleDeletePhrase(s.id, p.startOffset, p.endOffset)
-                                }
-                                className="shrink-0 text-[#9E2A2B] opacity-70 hover:opacity-100 dark:text-[#FCA5A5]"
-                                title="この語句対応を削除"
-                              >
-                                削除
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
                     </div>
                   );
                 })
@@ -806,7 +817,7 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
       <ConfirmDialog
         open={confirmDeleteOpen}
         title="和訳を削除"
-        message="この英文に登録されている和訳データ（AI翻訳・語句対応・手動和訳）をすべて削除しますか？英文本文や単語帳データは変更されません。"
+        message="この英文に登録されている和訳データ（AI翻訳・手動和訳）をすべて削除しますか？英文本文や単語帳データは変更されません。"
         confirmLabel="削除する"
         destructive
         onConfirm={() => void handleDeleteConfirmed()}

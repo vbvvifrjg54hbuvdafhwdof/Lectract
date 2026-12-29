@@ -271,12 +271,6 @@ export default function App() {
     const aiTranslatedCount = validAi
       ? Object.values(validAi.sentences).filter((s) => Boolean(s.ja && s.ja.trim())).length
       : 0;
-    const aiPhraseCount = validAi
-      ? Object.values(validAi.sentences).reduce(
-          (sum, s) => sum + (Array.isArray(s.phrases) ? s.phrases.length : 0),
-          0
-        )
-      : 0;
     const hasTx = hasAnyTranslation(updated);
 
     setActiveDoc((prev) => (prev?.id === updated.id ? updated : prev));
@@ -295,7 +289,6 @@ export default function App() {
                   updated.translationSource === 'manual' ||
                   updated.translationContentHash === updated.contentHash),
               aiTranslatedCount,
-              aiPhraseCount,
             }
           : d
       )

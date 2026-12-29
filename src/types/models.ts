@@ -74,7 +74,6 @@ export interface DocumentSummary {
   translationSource?: 'ai' | 'auto' | 'manual';
   translationUpToDate?: boolean;
   aiTranslatedCount?: number;
-  aiPhraseCount?: number;
 }
 
 export interface ReadingPosition {
@@ -335,23 +334,20 @@ export interface AppPreferences {
   sortDirection: SortDirection;
 }
 
-export interface AiPhraseAlignment {
-  sentenceId: string;
-  startTokenId: string;
-  endTokenId: string;
-  startOffset: number;
-  endOffset: number;
-  en: string;
-  ja: string;
+export type AiPromptSplitMode = 'none' | 'byWords' | 'byCount';
+
+export interface AiPromptSplitOptions {
+  mode: AiPromptSplitMode;
+  wordsPerPrompt?: number;
+  promptCount?: number;
 }
 
 export interface AiSentenceTranslation {
-  id: string;
+  id: number;
   startOffset: number;
   endOffset: number;
   en: string;
   ja: string;
-  phrases: AiPhraseAlignment[];
   updatedAt: number;
 }
 
@@ -365,9 +361,10 @@ export interface AiTranslationData {
 export interface AiTranslationPromptChunk {
   partIndex: number;
   totalParts: number;
-  sentenceIds: string[];
-  startId: string;
-  endId: string;
+  wordCount: number;
+  sentenceIds: number[];
+  startId: number;
+  endId: number;
   promptText: string;
 }
 
@@ -376,25 +373,21 @@ export interface AiTranslationImportReport {
   errors: string[];
   warnings: string[];
   importedSentenceCount: number;
-  importedPhraseCount: number;
   totalSentenceCount: number;
-  missingSentenceIds: string[];
+  missingSentenceIds: number[];
   data: AiTranslationData | null;
 }
 
-export type RangeTranslationStatus =
-  | 'exact'
-  | 'combined'
-  | 'not_found'
-  | 'no_ai_translation';
+export type RangeTranslationStatus = 'sentence_reference' | 'no_ai_translation';
 
 export interface RangeTranslationResult {
   query: string;
   status: RangeTranslationStatus;
   startOffset: number;
   endOffset: number;
-  translatedText?: string;
-  matchedPhrases?: AiPhraseAlignment[];
+  sentenceId?: number;
+  sentenceEn?: string;
+  sentenceJa?: string;
   errorMessage?: string;
 }
 

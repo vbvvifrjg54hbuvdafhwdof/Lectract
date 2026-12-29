@@ -485,10 +485,6 @@ export async function getAllDocumentSummaries(): Promise<DocumentSummary[]> {
         ? Object.values(d.aiTranslation.sentences ?? {})
         : [];
     const aiTranslatedCount = aiSentences.filter((s) => Boolean(s.ja?.trim())).length;
-    const aiPhraseCount = aiSentences.reduce(
-      (sum, s) => sum + (Array.isArray(s.phrases) ? s.phrases.length : 0),
-      0
-    );
     const hasLegacy = Boolean(d.translationText && d.translationText.trim().length > 0);
     return {
       id: d.id,
@@ -509,7 +505,6 @@ export async function getAllDocumentSummaries(): Promise<DocumentSummary[]> {
         (aiTranslatedCount > 0 && d.aiTranslation?.contentHash === d.contentHash) ||
         (hasLegacy && (d.translationSource === 'manual' || d.translationContentHash === d.contentHash)),
       aiTranslatedCount,
-      aiPhraseCount,
     };
   });
 }

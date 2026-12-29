@@ -20,9 +20,9 @@ import {
   unregisterDocumentInWorker,
 } from '../engine/dictionaryStore';
 import {
-  buildPhraseSupplementPrompt,
-  lookupRangePhraseTranslation,
-  parseAndMergePhraseSupplement,
+  buildSelectionTranslationPrompt,
+  getSavedSentenceTranslation,
+  lookupRangeSentenceFallback,
 } from '../engine/aiTranslation';
 import { hexToRgba, resolveFontFamily } from '../engine/displaySettings';
 import { segmentEnglishDocument } from '../engine/sentenceSegmenter';
@@ -832,9 +832,9 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             await onRegisterEntriesBatch(autoEntries, docIdAtStart);
           }
         } else if (!res.errorMessage && res.entries.length === 0) {
-          // Stage 2: Dictionary miss on multi-word range -> offline AI phrase lookup.
+          // Stage 2: Dictionary miss on multi-word range -> show whole-sentence reference translation if saved.
           // Works even when interlinear Japanese translation display is OFF.
-          const tr = lookupRangePhraseTranslation({
+          const tr = lookupRangeSentenceFallback({
             doc,
             sentences,
             startOffset,
@@ -863,56 +863,20 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     ]
   );
 
-  const handleCopySupplementPrompt = useCallback(async (): Promise<boolean> => {
+  const handleCopySelectionPrompt = useCallback(async (): Promise<boolean> => {
     if (!rangeTranslation) return false;
-    const built = buildPhraseSupplementPrompt({
-      docTitle: doc.title,
-      contentHash: doc.contentHash,
-      sentences,
-      startOffset: rangeTranslation.startOffset,
-      endOffset: rangeTranslation.endOffset,
+    const promptText = buildSelectionTranslationPrompt({
+      selectedText: rangeTranslation.query,
+      sentenceText: rangeTranslation.sentenceEn,
     });
-    if (!built) {
-      onNotify('対象範囲の文情報を取得できませんでした。');
-      return false;
-    }
-    const ok = await copyTextSafe(built.promptText);
+    const ok = await copyTextSafe(promptText);
     if (ok) {
-      onNotify('追加翻訳プロンプトをコピーしました。AIに貼り付けてJSONを取得してください。');
+      onNotify('選択範囲の追加翻訳プロンプトをコピーしました。');
     } else {
       onNotify('クリップボードへのコピーに失敗しました。');
     }
     return ok;
-  }, [rangeTranslation, doc.title, doc.contentHash, sentences, onNotify]);
-
-  const handleSaveSupplementJson = useCallback(
-    async (rawJson: string): Promise<{ ok: boolean; message: string }> => {
-      const parsed = parseAndMergePhraseSupplement({
-        rawText: rawJson,
-        doc,
-      });
-      if (!parsed.ok || !parsed.data) {
-        return { ok: false, message: parsed.error ?? '語句和訳JSONの検証に失敗しました。' };
-      }
-      await onSaveAiTranslation(parsed.data, false);
-      if (rangeTranslation) {
-        const refreshed = lookupRangePhraseTranslation({
-          doc: {
-            content: doc.content,
-            contentHash: doc.contentHash,
-            aiTranslation: parsed.data,
-          },
-          sentences,
-          startOffset: rangeTranslation.startOffset,
-          endOffset: rangeTranslation.endOffset,
-        });
-        setRangeTranslation(refreshed);
-      }
-      onNotify(`語句のAI和訳を${parsed.addedPhrases.length}件登録しました。`);
-      return { ok: true, message: '' };
-    },
-    [doc, sentences, rangeTranslation, onSaveAiTranslation, onNotify]
-  );
+  }, [rangeTranslation, onNotify]);
 
   // Prevent native touch scrolling while actively dragging a word range after long-press
   useEffect(() => {
@@ -1373,7 +1337,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
                       start: cursor,
                       end: cutEnd,
                       text: doc.content.slice(cursor, cutEnd),
-                      ja: validAiData.sentences[s.id]?.ja?.trim() ?? '',
+                      ja: getSavedSentenceTranslation(validAiData, s.id)?.ja?.trim() ?? '',
                     });
                     cursor = cutEnd;
                   }
@@ -1587,8 +1551,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             <RangeTranslationCard
               result={rangeTranslation}
               textColor={ds.dictTextColor}
-              onCopySupplementPrompt={handleCopySupplementPrompt}
-              onSaveSupplementJson={handleSaveSupplementJson}
+              onCopySelectionPrompt={handleCopySelectionPrompt}
               onOpenAiTranslateModal={() => {
                 setTranslationModalTab('ai');
                 setTranslationModalOpen(true);

@@ -2,27 +2,24 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
-  AI_TRANSLATION_SCHEMA_VERSION,
-  buildFullTranslationPromptChunks,
   buildMissingSentencesPrompt,
-  buildPhraseSupplementPrompt,
+  buildSelectionTranslationPrompt,
+  buildTranslationPrompts,
   extractJsonFromAiOutput,
-  getShortDocHash,
-  lookupRangePhraseTranslation,
-  parseAndMergePhraseSupplement,
+  getSavedSentenceTranslation,
+  lookupRangeSentenceFallback,
   parseAndValidateAiTranslationImport,
 } from '../src/engine/aiTranslation';
 import { buildAnkiTxt } from '../src/engine/ankiExporter';
 import {
   findSentenceForOffset,
-  formatSentenceWithTokenIds,
   segmentEnglishDocument,
 } from '../src/engine/sentenceSegmenter';
 import { analyzeTranslationAlignment, hasAnyTranslation } from '../src/engine/translation';
 import type { RegisteredEntry } from '../src/types/models';
 
-describe('Sentence segmentation (offset-preserving)', () => {
-  it('protects abbreviations, decimals, initials, and merges cross-line sentences while keeping blank-line paragraph boundaries', () => {
+describe('Sentence segmentation (sentence-only, offset-preserving, zero word tokenization)', () => {
+  it('assigns sequential numeric IDs, protects abbreviations/decimals/initials, merges cross-line sentences', () => {
     const content = [
       'Dr. Smith and J. K. Rowling met in the U.S. at 3.14 p.m.',
       'They discussed e.g. novels, i.e. fiction, across',
@@ -32,268 +29,191 @@ describe('Sentence segmentation (offset-preserving)', () => {
     ].join('\n');
 
     const sentences = segmentEnglishDocument(content);
-    assert.equal(sentences.length, 4, `expected 4 sentences, got ${sentences.length}: ${sentences.map((s) => s.normalizedText).join(' | ')}`);
-    assert.equal(sentences[0].id, 'S001');
+    assert.equal(sentences.length, 4);
+    assert.deepEqual(
+      sentences.map((s) => s.id),
+      [1, 2, 3, 4]
+    );
     assert.equal(sentences[0].normalizedText, 'Dr. Smith and J. K. Rowling met in the U.S. at 3.14 p.m.');
-    assert.equal(sentences[1].id, 'S002');
     assert.equal(
       sentences[1].normalizedText,
       'They discussed e.g. novels, i.e. fiction, across multiple lines without ending early.'
     );
-    assert.equal(sentences[2].id, 'S003');
     assert.equal(sentences[2].normalizedText, 'Wait... is that true?');
-    assert.equal(sentences[3].id, 'S004');
     assert.equal(sentences[3].normalizedText, 'Yes!');
 
-    // Verify exact UTF-16 offset preservation (never mutates original text)
+    // Confirm exact UTF-16 offset preservation & NO word-token fields
     for (const s of sentences) {
       assert.equal(content.slice(s.startOffset, s.endOffset), s.rawText);
-      for (const t of s.tokens) {
-        assert.equal(content.slice(t.start, t.end), t.text);
-      }
+      assert.equal('tokens' in s, false);
     }
-
-    // Token ID formatting embeds [t1], [t2], ...
-    const tokenized = formatSentenceWithTokenIds(sentences[0]);
-    assert.ok(tokenized.includes('[t1]Dr.'));
   });
 
   it('locates sentences by UTF-16 range', () => {
     const content = 'First sentence here. Second sentence follows.';
     const sentences = segmentEnglishDocument(content);
     const secondStart = content.indexOf('Second');
-    const found = findSentenceForOffset(sentences, secondStart, secondStart + 6);
-    assert.equal(found?.id, 'S002');
+    assert.equal(findSentenceForOffset(sentences, secondStart, secondStart + 6)?.id, 2);
   });
 });
 
-describe('Prompt generation and chunking', () => {
-  it('embeds docHash, quality guidelines, token IDs, and splits long docs with context sentences', () => {
-    const content = Array.from(
-      { length: 20 },
-      (_, i) => `Sentence number ${i + 1} explains an important historical development in modern society.`
-    ).join(' ');
-    const sentences = segmentEnglishDocument(content);
-    const hash = 'abcdef1234567890fedcba';
+describe('21,000-word prompt generation and splitting rules', () => {
+  // Build ~21,000 words: 1,050 sentences x 20 words = 21,000 words
+  const sampleSentence =
+    'The rapid development of modern digital technology has transformed how people communicate, learn, work, and understand complex global problems today.';
+  const sentenceCount = 1050;
+  const longContent = Array.from({ length: sentenceCount }, (_, i) =>
+    i % 10 === 9 ? `${sampleSentence}\n` : sampleSentence
+  ).join(' ');
+  const longSentences = segmentEnglishDocument(longContent);
+  const totalWords = longSentences.reduce((sum, s) => sum + s.wordCount, 0);
 
-    const chunks = buildFullTranslationPromptChunks({
-      docTitle: 'History Essay',
-      contentHash: hash,
-      sentences,
-      maxCharsPerChunk: 500,
-      contextCount: 1,
-    });
-    assert.ok(chunks.length >= 2, `expected multi-chunk split, got ${chunks.length}`);
-    assert.ok(chunks[0].promptText.includes(getShortDocHash(hash)));
-    assert.ok(chunks[0].promptText.includes('大学入試'));
-    assert.ok(chunks[0].promptText.includes('[t1]'));
-    assert.ok(chunks[1].promptText.includes('参照用'));
+  it('produces EXACTLY 1 prompt by default (no split) with zero token bloat or duplicated text', () => {
+    assert.equal(longSentences.length, sentenceCount);
+    assert.ok(totalWords >= 20_900 && totalWords <= 21_100, `expected ~21,000 words, got ${totalWords}`);
 
-    const missing = buildMissingSentencesPrompt({
-      docTitle: 'History Essay',
-      contentHash: hash,
-      sentences,
-      missingIds: ['S005', 'S006'],
-    });
-    assert.ok(missing);
-    assert.ok(missing.includes('S005'));
-    assert.ok(missing.includes('S006'));
-    assert.ok(missing.includes('未翻訳分の再出力'));
+    const prompts = buildTranslationPrompts(longSentences);
+    assert.equal(prompts.length, 1);
 
-    const supplement = buildPhraseSupplementPrompt({
-      docTitle: 'History Essay',
-      contentHash: hash,
-      sentences,
-      startOffset: sentences[0].tokens[0].start,
-      endOffset: sentences[0].tokens[2].end,
-    });
-    assert.ok(supplement);
-    assert.equal(supplement.sentenceId, 'S001');
-    assert.ok(supplement.promptText.includes(getShortDocHash(hash)));
+    const text = prompts[0].promptText;
+    assert.ok(!text.includes('[t1]'), 'must NOT contain word token IDs');
+    assert.ok(!text.includes('"phrases"'), 'must NOT request phrase alignments');
+    assert.ok(!text.includes('docHash'), 'must NOT include docHash bloat');
+    assert.ok(text.includes('大学入試'));
+    assert.ok(text.includes('[{"id":1,"ja":"ここに和訳"}]'));
+
+    // Verify exact 1:1 sentence JSON payload with no duplicates
+    const jsonStart = text.indexOf('[\n  {');
+    assert.ok(jsonStart >= 0);
+    const payload = JSON.parse(text.slice(jsonStart)) as Array<{ id: number; en: string }>;
+    assert.equal(payload.length, sentenceCount);
+    assert.equal(payload[0].id, 1);
+    assert.equal(payload[payload.length - 1].id, sentenceCount);
+    assert.deepEqual(Object.keys(payload[0]), ['id', 'en']);
   });
-});
 
-describe('JSON extraction, validation, partial import, and merge/replace', () => {
-  const content = 'The rapid development of technology changed daily life. Workers adapted quickly.';
-  const contentHash = '0123456789abcdef0123456789abcdef';
-  const shortHash = getShortDocHash(contentHash);
+  it('splits cleanly by word count without breaking sentences or duplicating entries', () => {
+    const by5000 = buildTranslationPrompts(longSentences, { mode: 'byWords', wordsPerPrompt: 5000 });
+    const by3000 = buildTranslationPrompts(longSentences, { mode: 'byWords', wordsPerPrompt: 3000 });
+    const by2000 = buildTranslationPrompts(longSentences, { mode: 'byWords', wordsPerPrompt: 2000 });
+    const by1000 = buildTranslationPrompts(longSentences, { mode: 'byWords', wordsPerPrompt: 1000 });
 
-  it('extracts JSON from plain text, markdown code fences, and prose-wrapped AI output', () => {
-    const raw = '{"schemaVersion":1,"sentences":[]}';
-    assert.equal(extractJsonFromAiOutput(raw), raw);
-    assert.equal(extractJsonFromAiOutput('```json\n' + raw + '\n```'), raw);
-    assert.equal(
-      extractJsonFromAiOutput('こちらが翻訳結果です。\n' + raw + '\nよろしくお願いします。'),
-      raw
+    assert.equal(by5000.length, 5);
+    assert.equal(by3000.length, 7);
+    assert.equal(by2000.length, 11);
+    assert.equal(by1000.length, 21);
+
+    // Every sentence appears EXACTLY once across all chunks (no overlap/duplication)
+    for (const group of [by5000, by3000, by2000, by1000]) {
+      const seenIds = group.flatMap((c) => c.sentenceIds);
+      assert.equal(seenIds.length, sentenceCount);
+      assert.equal(new Set(seenIds).size, sentenceCount);
+      assert.equal(seenIds[0], 1);
+      assert.equal(seenIds[seenIds.length - 1], sentenceCount);
+    }
+  });
+
+  it('splits cleanly by target prompt count without breaking sentences or duplicating entries', () => {
+    const byCount = buildTranslationPrompts(longSentences, { mode: 'byCount', promptCount: 4 });
+    assert.equal(byCount.length, 4);
+    const seenIds = byCount.flatMap((c) => c.sentenceIds);
+    assert.equal(seenIds.length, sentenceCount);
+    assert.equal(new Set(seenIds).size, sentenceCount);
+  });
+
+  it('imports translated JSON array for 21,000 words accurately', () => {
+    const mockOutput = JSON.stringify(
+      longSentences.map((s) => ({
+        id: s.id,
+        ja: `文${s.id}の和訳。`,
+      }))
     );
+    const res = parseAndValidateAiTranslationImport({
+      rawText: mockOutput,
+      doc: { content: longContent, contentHash: 'hash-21k' },
+      mode: 'replace',
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.importedSentenceCount, sentenceCount);
+    assert.equal(res.missingSentenceIds.length, 0);
+    assert.equal(getSavedSentenceTranslation(res.data!, 1)?.ja, '文1の和訳。');
+    assert.equal(getSavedSentenceTranslation(res.data!, sentenceCount)?.ja, `文${sentenceCount}の和訳。`);
+  });
+});
+
+describe('JSON import, partial merge, missing re-export, and whole-sentence fallback', () => {
+  const content = 'The rapid development of technology changed daily life. However, not all changes have been beneficial.';
+  const contentHash = 'hash-sample';
+  const sentences = segmentEnglishDocument(content);
+
+  it('extracts JSON arrays from raw text, code fences, and prose wrappers', () => {
+    const arr = '[{"id":1,"ja":"訳1"}]';
+    assert.equal(extractJsonFromAiOutput(arr), arr);
+    assert.equal(extractJsonFromAiOutput('```json\n' + arr + '\n```'), arr);
+    assert.equal(extractJsonFromAiOutput('結果です。\n' + arr + '\n以上。'), arr);
   });
 
-  it('rejects mismatched docHash and supports partial import + merge + token validation', () => {
-    const wrongHash = parseAndValidateAiTranslationImport({
-      rawText: JSON.stringify({
-        schemaVersion: AI_TRANSLATION_SCHEMA_VERSION,
-        docHash: 'deadbeef9999',
-        sentences: [{ id: 'S001', ja: '誤った文書', phrases: [] }],
-      }),
-      doc: { content, contentHash },
-      mode: 'replace',
-    });
-    assert.equal(wrongHash.ok, false);
-    assert.ok(wrongHash.errors[0].includes('docHash'));
-
+  it('supports partial import, missing re-export prompt, and merge without losing prior sentences', () => {
     const partial = parseAndValidateAiTranslationImport({
-      rawText: [
-        '```json',
-        JSON.stringify({
-          schemaVersion: AI_TRANSLATION_SCHEMA_VERSION,
-          docHash: shortHash,
-          sentences: [
-            {
-              id: 'S001',
-              ja: '技術の急速な発展は日常生活を変えた。',
-              phrases: [
-                {
-                  start: 't1',
-                  end: 't5',
-                  en: 'The rapid development of technology',
-                  ja: '技術の急速な発展',
-                },
-                {
-                  start: 't99',
-                  end: 't100',
-                  en: 'out of bounds',
-                  ja: '範囲外',
-                },
-              ],
-            },
-          ],
-        }),
-        '```',
-      ].join('\n'),
+      rawText: '```json\n[{"id": 1, "ja": "技術の急速な発展は日常生活を変えた。"}]\n```',
       doc: { content, contentHash },
       mode: 'replace',
     });
-
     assert.equal(partial.ok, true);
     assert.equal(partial.importedSentenceCount, 1);
-    assert.equal(partial.importedPhraseCount, 1);
-    assert.deepEqual(partial.missingSentenceIds, ['S002']);
-    assert.ok(partial.warnings.length >= 1);
+    assert.deepEqual(partial.missingSentenceIds, [2]);
     assert.ok(hasAnyTranslation({ aiTranslation: partial.data! }));
 
-    // Merge S002 without losing S001
+    const missingPrompt = buildMissingSentencesPrompt(sentences, partial.missingSentenceIds);
+    assert.ok(missingPrompt.includes('"id": 2'));
+    assert.ok(!missingPrompt.includes('"id": 1'));
+
     const merged = parseAndValidateAiTranslationImport({
-      rawText: JSON.stringify({
-        schemaVersion: AI_TRANSLATION_SCHEMA_VERSION,
-        docHash: shortHash,
-        sentences: [
-          {
-            id: 'S002',
-            ja: '労働者たちは素早く適応した。',
-            phrases: [],
-          },
-        ],
-      }),
+      rawText: '[{"id": 2, "ja": "しかし、すべての変化が有益だったわけではない。"}]',
       doc: { content, contentHash, aiTranslation: partial.data! },
       mode: 'merge',
     });
     assert.equal(merged.ok, true);
     assert.equal(merged.missingSentenceIds.length, 0);
-    assert.ok(merged.data?.sentences.S001);
-    assert.ok(merged.data?.sentences.S002);
+    assert.equal(getSavedSentenceTranslation(merged.data!, 1)?.ja, '技術の急速な発展は日常生活を変えた。');
+    assert.equal(getSavedSentenceTranslation(merged.data!, 2)?.ja, 'しかし、すべての変化が有益だったわけではない。');
   });
-});
 
-describe('Stage-2 offline phrase lookup (exact, combined, never dumps whole sentence)', () => {
-  const content = 'A red wooden chair stood in the corner.';
-  const contentHash = 'fedcba9876543210fedcba9876543210';
-  const shortHash = getShortDocHash(contentHash);
-  const sentences = segmentEnglishDocument(content);
-
-  it('returns exact match, DP contiguous combined cover, not_found, and supports supplement merge', () => {
-    const startRed = content.indexOf('red');
-    const endChair = content.indexOf('chair') + 'chair'.length;
-
-    // No AI translation data yet
-    const none = lookupRangePhraseTranslation({
-      doc: { content, contentHash },
-      sentences,
-      startOffset: startRed,
-      endOffset: endChair,
-    });
-    assert.equal(none.status, 'no_ai_translation');
-
-    // Import two contiguous non-overlapping phrases ("red wooden" and "chair")
+  it('returns whole-sentence reference translation on dictionary miss and generates on-demand selection prompt', () => {
     const imported = parseAndValidateAiTranslationImport({
-      rawText: JSON.stringify({
-        schemaVersion: 1,
-        docHash: shortHash,
-        sentences: [
-          {
-            id: 'S001',
-            ja: '赤い木製の椅子が隅に置かれていた。',
-            phrases: [
-              { start: 't2', end: 't3', en: 'red wooden', ja: '赤い木製の' },
-              { start: 't4', end: 't4', en: 'chair', ja: '椅子' },
-            ],
-          },
-        ],
-      }),
+      rawText: '[{"id": 1, "ja": "技術の急速な発展は日常生活を変えた。"}]',
       doc: { content, contentHash },
       mode: 'replace',
     });
     assert.ok(imported.ok && imported.data);
 
-    // Exact match on "red wooden"
-    const exact = lookupRangePhraseTranslation({
-      doc: { content, contentHash, aiTranslation: imported.data },
-      sentences,
-      startOffset: startRed,
-      endOffset: content.indexOf('wooden') + 'wooden'.length,
-    });
-    assert.equal(exact.status, 'exact');
-    assert.equal(exact.translatedText, '赤い木製の');
+    const start = content.indexOf('rapid development');
+    const end = start + 'rapid development'.length;
 
-    // Combined DP cover on "red wooden chair"
-    const combined = lookupRangePhraseTranslation({
+    const hit = lookupRangeSentenceFallback({
       doc: { content, contentHash, aiTranslation: imported.data },
       sentences,
-      startOffset: startRed,
-      endOffset: endChair,
+      startOffset: start,
+      endOffset: end,
     });
-    assert.equal(combined.status, 'combined');
-    assert.equal(combined.matchedPhrases?.length, 2);
+    assert.equal(hit.status, 'sentence_reference');
+    assert.equal(hit.sentenceId, 1);
+    assert.equal(hit.sentenceJa, '技術の急速な発展は日常生活を変えた。');
 
-    // Uncovered range "stood in the" -> MUST return not_found (never dump full sentence!)
-    const miss = lookupRangePhraseTranslation({
-      doc: { content, contentHash, aiTranslation: imported.data },
+    const miss = lookupRangeSentenceFallback({
+      doc: { content, contentHash },
       sentences,
-      startOffset: content.indexOf('stood'),
-      endOffset: content.indexOf('the') + 'the'.length,
+      startOffset: start,
+      endOffset: end,
     });
-    assert.equal(miss.status, 'not_found');
-    assert.equal(miss.translatedText, undefined);
+    assert.equal(miss.status, 'no_ai_translation');
 
-    // Supplement merge adds "stood in the" and turns lookup into exact hit
-    const supp = parseAndMergePhraseSupplement({
-      rawText: JSON.stringify({
-        schemaVersion: 1,
-        docHash: shortHash,
-        phrases: [
-          { sentenceId: 'S001', start: 't5', end: 't7', en: 'stood in the', ja: '〜の中に立っていた' },
-        ],
-      }),
-      doc: { content, contentHash, aiTranslation: imported.data },
+    const selPrompt = buildSelectionTranslationPrompt({
+      selectedText: 'rapid development',
+      sentenceText: hit.sentenceEn,
     });
-    assert.equal(supp.ok, true);
-    const afterSupp = lookupRangePhraseTranslation({
-      doc: { content, contentHash, aiTranslation: supp.data! },
-      sentences,
-      startOffset: content.indexOf('stood'),
-      endOffset: content.indexOf('the') + 'the'.length,
-    });
-    assert.equal(afterSupp.status, 'exact');
-    assert.equal(afterSupp.translatedText, '〜の中に立っていた');
+    assert.ok(selPrompt.includes('rapid development'));
+    assert.ok(selPrompt.includes('文脈:'));
   });
 });
 
