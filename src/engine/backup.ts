@@ -403,9 +403,9 @@ async function parseAndValidateBackupPayload(
   errors.push(...detectFolderGraphIssues(folders));
 
   const folderIdSet = new Set(folders.map((f) => f.id));
-  const documents: DocumentItem[] = rawDocs.map((d) => ({
-    ...d,
-    rawBytes: d.rawBytesB64 ? base64ToArrayBuffer(d.rawBytesB64) : new ArrayBuffer(0),
+  const documents: DocumentItem[] = rawDocs.map(({ rawBytesB64, ...document }) => ({
+    ...document,
+    rawBytes: rawBytesB64 ? base64ToArrayBuffer(rawBytesB64) : new ArrayBuffer(0),
   }));
   const docById = new Map(documents.map((d) => [d.id, d]));
   const docIdSet = new Set(documents.map((d) => d.id));

@@ -279,6 +279,9 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   const currentCharOffsetRef = useRef<number>(initialCharOffset);
   const splitRatioRef = useRef<number>(splitRatio);
   const isRestoringScrollRef = useRef<boolean>(false);
+  const lastProgrammaticTopRef = useRef<number | null>(null);
+  const [positionRestored, setPositionRestored] = useState<boolean>(false);
+  const hasMountedReanchorRef = useRef<boolean>(false);
   const positionSaveTimerRef = useRef<number | null>(null);
   const lookupSeqRef = useRef<number>(0);
   const activeDocIdRef = useRef<string>(doc.id);
@@ -344,16 +347,19 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
 
   // Scroll restoration using DOM Range.getClientRects() for exact line accuracy
   const scrollToLogicalOffset = useCallback(
-    (targetOffset: number) => {
+    (targetOffset: number, markRestored = false) => {
       const scroller = readerScrollRef.current;
       if (!scroller) return;
       isRestoringScrollRef.current = true;
       if (targetOffset <= 0 || doc.content.length === 0) {
         scroller.scrollTop = 0;
+        lastProgrammaticTopRef.current = scroller.scrollTop;
         setProgressPct(0);
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
             isRestoringScrollRef.current = false;
+            lastProgrammaticTopRef.current = null;
+            if (markRestored) setPositionRestored(true);
           });
         });
         return;
@@ -366,6 +372,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
       );
       if (desiredTop !== null) {
         scroller.scrollTop = desiredTop;
+        lastProgrammaticTopRef.current = scroller.scrollTop;
       }
 
       const pct =
@@ -376,6 +383,8 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           isRestoringScrollRef.current = false;
+          lastProgrammaticTopRef.current = null;
+          if (markRestored) setPositionRestored(true);
         });
       });
     },
@@ -388,6 +397,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     if (lastInitializedDocIdRef.current === doc.id) return;
     lastInitializedDocIdRef.current = doc.id;
     let cancelled = false;
+    setPositionRestored(false);
     currentCharOffsetRef.current = initialCharOffset;
     const run = async () => {
       if (typeof document !== 'undefined' && document.fonts?.ready) {
@@ -395,7 +405,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
       }
       if (cancelled) return;
       requestAnimationFrame(() => {
-        if (!cancelled) scrollToLogicalOffset(initialCharOffset);
+        if (!cancelled) scrollToLogicalOffset(initialCharOffset, true);
       });
     };
     void run();
@@ -406,6 +416,10 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
 
   // Re-anchor scroll position when typography, margins, split ratio, or viewport resize changes
   useEffect(() => {
+    if (!hasMountedReanchorRef.current) {
+      hasMountedReanchorRef.current = true;
+      return;
+    }
     const raf = requestAnimationFrame(() => {
       scrollToLogicalOffset(currentCharOffsetRef.current);
     });
@@ -456,9 +470,19 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   );
 
   const handleReaderScroll = () => {
-    if (isRestoringScrollRef.current) return;
     const scroller = readerScrollRef.current;
     if (!scroller) return;
+    if (isRestoringScrollRef.current) {
+      if (
+        lastProgrammaticTopRef.current !== null &&
+        Math.abs(scroller.scrollTop - lastProgrammaticTopRef.current) <= 2
+      ) {
+        return;
+      }
+      // User scrolled away from the programmatic restore position — keep and persist it
+      isRestoringScrollRef.current = false;
+      lastProgrammaticTopRef.current = null;
+    }
 
     const topOffset = measureTopCharOffset(scroller, Math.min(12, ds.enMarginTopPx));
     currentCharOffsetRef.current = topOffset;
@@ -679,7 +703,9 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     pressStateRef.current = null;
   };
 
-  const handleReaderPointerCancel = () => {
+  const handleReaderPointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    const ps = pressStateRef.current;
+    if (!ps || ps.pointerId !== e.pointerId) return;
     clearPressTimer();
     pressStateRef.current = null;
   };
@@ -799,6 +825,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
         <div
           ref={readerScrollRef}
           data-testid="reader-scroll"
+          data-position-restored={positionRestored ? 'true' : 'false'}
           onScroll={handleReaderScroll}
           onPointerDown={handleReaderPointerDown}
           onPointerMove={handleReaderPointerMove}

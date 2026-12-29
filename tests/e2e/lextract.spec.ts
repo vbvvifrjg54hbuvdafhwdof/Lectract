@@ -593,10 +593,10 @@ async function getWordClientPoint(
   targetText: string,
   occurrenceIndex = 0
 ): Promise<{ x: number; y: number; startOffset: number }> {
-  const pt = await page.evaluate(
-    ({ word, occ }) => {
+  const result = await page.evaluate(
+    async ({ word, occ }) => {
       const container = document.querySelector('[data-testid="reader-scroll"]') as HTMLElement | null;
-      if (!container) return null;
+      if (!container) return { error: 'reader-scroll container missing' };
       const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
       let seen = 0;
       let node: Node | null;
@@ -609,19 +609,40 @@ async function getWordClientPoint(
           if (seen === occ) {
             const parent = node.parentElement;
             if (parent) parent.scrollIntoView({ block: 'center', behavior: 'instant' as ScrollBehavior });
+            // Wait for scroll & layout/compositor sync before measuring rects
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
             const range = document.createRange();
             range.setStart(node, idx);
             range.setEnd(node, idx + word.length);
             const rects = range.getClientRects();
+            const cRect = container.getBoundingClientRect();
             for (let i = 0; i < rects.length; i++) {
               const r = rects[i];
               if (r.width > 1 && r.height > 1) {
+                const x = r.left + r.width / 2;
+                const y = r.top + r.height / 2;
+                if (x < cRect.left || x > cRect.right || y < cRect.top || y > cRect.bottom) {
+                  return {
+                    error: `Target "${word}" (occ=${occ}) point (${x.toFixed(1)}, ${y.toFixed(1)}) is outside reader-scroll bounds (${cRect.left.toFixed(1)},${cRect.top.toFixed(1)}..${cRect.right.toFixed(1)},${cRect.bottom.toFixed(1)})`,
+                  };
+                }
+                const hit = document.elementFromPoint(x, y);
+                if (!hit || !container.contains(hit)) {
+                  const desc = hit
+                    ? `${hit.tagName}${hit.getAttribute('data-testid') ? `[data-testid="${hit.getAttribute('data-testid')}"]` : ''}`
+                    : 'null';
+                  return {
+                    error: `Target "${word}" (occ=${occ}) point (${x.toFixed(1)}, ${y.toFixed(1)}) is covered by ${desc}`,
+                  };
+                }
                 const segEl = parent?.closest('[data-seg-start]') as HTMLElement | null;
                 const segStart = segEl ? Number(segEl.dataset.segStart || 0) : 0;
                 return {
-                  x: r.left + r.width / 2,
-                  y: r.top + r.height / 2,
-                  startOffset: segStart + idx,
+                  point: {
+                    x,
+                    y,
+                    startOffset: segStart + idx,
+                  },
                 };
               }
             }
@@ -630,14 +651,14 @@ async function getWordClientPoint(
           fromIdx = idx + word.length;
         }
       }
-      return null;
+      return { error: `Could not locate DOM Text Node rect for "${word}" (occurrence ${occ})` };
     },
     { word: targetText, occ: occurrenceIndex }
   );
-  if (!pt) {
-    throw new Error(`Could not locate DOM Text Node rect for "${targetText}" (occurrence ${occurrenceIndex})`);
+  if ('error' in result) {
+    throw new Error(result.error);
   }
-  return pt;
+  return result.point!;
 }
 
 async function triggerLongPressOnWord(
@@ -841,9 +862,9 @@ test.describe('Lextract Strict Core Web Workflows', () => {
     await expect(hl).toHaveText('morning');
     expect(Number(await hl.getAttribute('data-seg-start'))).toBeGreaterThan(20);
 
-    // Long-press "John's" in context — must NOT return or register cambridge/oxford
+    // Long-press "John's" in context — legitimate headword "John" auto-registers; cambridge/oxford must NOT appear
     await triggerLongPressOnWord(page, "John's", 0, 700);
-    await page.waitForTimeout(400);
+    await expect(page.locator('[data-testid="dict-entry-card"][data-headword="John"]').getByText('登録済み')).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('[data-testid="dict-entry-card"][data-headword="cambridge"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="dict-entry-card"][data-headword="oxford"]')).toHaveCount(0);
 
@@ -892,13 +913,23 @@ test.describe('Lextract Strict Core Web Workflows', () => {
       exportedHeadwords.push(cols[0]);
     }
     // Independent structural assertions (not computed via buildAnkiTxt):
-    // registration order must be breeze -> morning (since morning was unregistered then re-registered at end)
-    expect(exportedHeadwords).toEqual(['breeze', 'morning']);
+    // registration order must be John -> breeze -> morning (John auto-registered on John's; morning unregistered then re-registered at end)
+    expect(exportedHeadwords).toEqual(['John', 'breeze', 'morning']);
+    const entryByHw = new Map(docEntries.map((e) => [e.headword, e]));
     for (const line of lines) {
-      const [, back] = line.split('\t');
-      // Must retain multiple senses joined by <br> with Japanese POS tag brackets 【...】
-      expect(back).toContain('<br>');
-      expect(back).toMatch(/【[^】]+】/);
+      const [hw, back] = line.split('\t');
+      const dbEntry = entryByHw.get(hw);
+      expect(dbEntry).toBeTruthy();
+      const nonEmptySenses = dbEntry!.senses.filter(
+        (s) => Boolean(s.senseText?.trim() || s.pos?.trim())
+      );
+      if (nonEmptySenses.length >= 2) {
+        expect(back).toContain('<br>');
+      }
+      expect(back.split('<br>').length).toBe(nonEmptySenses.length);
+      if (nonEmptySenses.some((s) => Boolean(s.pos?.trim()))) {
+        expect(back).toMatch(/【[^】]+】/);
+      }
     }
     expect(new Set(exportedHeadwords).size).toBe(exportedHeadwords.length);
     expect(exportedHeadwords).not.toContain('elephant');
@@ -911,12 +942,12 @@ test.describe('Lextract Strict Core Web Workflows', () => {
 
     // Create Folder A and Folder B
     await page.locator('button[title="フォルダ作成"]').click();
-    await page.getByPlaceholder('フォルダ名').fill('FolderA');
+    await page.getByPlaceholder('フォルダ名', { exact: true }).fill('FolderA');
     await page.getByRole('button', { name: '保存' }).click();
     await expect(page.getByText('FolderA', { exact: true })).toBeVisible();
 
     await page.locator('button[title="フォルダ作成"]').click();
-    await page.getByPlaceholder('フォルダ名').fill('FolderB');
+    await page.getByPlaceholder('フォルダ名', { exact: true }).fill('FolderB');
     await page.getByRole('button', { name: '保存' }).click();
     await expect(page.getByText('FolderB', { exact: true })).toBeVisible();
 
@@ -1020,17 +1051,30 @@ test.describe('Lextract Strict Core Web Workflows', () => {
 
     const readerScroll = page.getByTestId('reader-scroll');
     await expect(readerScroll).toBeVisible();
+    await expect(readerScroll).toHaveAttribute('data-position-restored', 'true', { timeout: 10_000 });
 
     // Scroll to mid-document and record logical char offset
     await readerScroll.evaluate((el) => {
       el.scrollTop = Math.floor(el.scrollHeight * 0.42);
       el.dispatchEvent(new Event('scroll'));
     });
-    await page.waitForTimeout(450);
     const savedOffset = await measureVisibleTopOffset(page);
     expect(savedOffset).toBeGreaterThan(200);
 
-    // Verify readingPositions stored in real IndexedDB
+    // Poll real IndexedDB until debounced readingPositions write commits
+    await expect
+      .poll(
+        async () => {
+          const s = await readDbSnapshot(page);
+          const d = s.documents.find((doc) => doc.title === title);
+          if (!d) return -1;
+          const p = s.readingPositions.find((pos) => pos.documentId === d.id);
+          return p ? Number(p.charOffset) : -1;
+        },
+        { timeout: 10_000 }
+      )
+      .toBeGreaterThan(200);
+
     const snap = await readDbSnapshot(page);
     const docRec = snap.documents.find((d) => d.title === title)!;
     const posRec = snap.readingPositions.find((p) => p.documentId === docRec.id);
@@ -1040,7 +1084,8 @@ test.describe('Lextract Strict Core Web Workflows', () => {
     // Reload browser and verify same logical anchor range restored
     await page.reload();
     await page.getByText(title, { exact: true }).first().click();
-    await page.waitForTimeout(400);
+    await expect(page.getByTestId('reader-scroll')).toHaveAttribute('data-position-restored', 'true', { timeout: 10_000 });
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const afterReload = await measureVisibleTopOffset(page);
     expect(Math.abs(afterReload - Number(posRec!.charOffset))).toBeLessThan(250);
 
@@ -1183,7 +1228,7 @@ test.describe('Lextract Strict Core Web Workflows', () => {
 
     // 1. Multi-level folders + multiple documents + vocab + 3-tier display settings + reading positions
     await page.locator('button[title="フォルダ作成"]').click();
-    await page.getByPlaceholder('フォルダ名').fill('ParentFolder');
+    await page.getByPlaceholder('フォルダ名', { exact: true }).fill('ParentFolder');
     await page.getByRole('button', { name: '保存' }).click();
     await page.getByText('ParentFolder', { exact: true }).click();
     await page.locator('button[title="このフォルダの表示設定"]').click();
@@ -1191,7 +1236,7 @@ test.describe('Lextract Strict Core Web Workflows', () => {
     await page.getByRole('button', { name: '適用' }).click();
 
     await page.locator('button[title="フォルダ作成"]').click();
-    await page.getByPlaceholder('フォルダ名').fill('ChildFolder');
+    await page.getByPlaceholder('フォルダ名', { exact: true }).fill('ChildFolder');
     await page.getByRole('button', { name: '保存' }).click();
     await page.getByText('ChildFolder', { exact: true }).click();
 
@@ -1518,16 +1563,20 @@ test.describe('Lextract Strict Core Web Workflows', () => {
     const dictScroll = page.getByTestId('dict-scroll');
     const divider = page.getByTestId('reader-divider');
     await expect(readerScroll).toBeVisible();
+    await expect(readerScroll).toHaveAttribute('data-position-restored', 'true', { timeout: 10_000 });
     await expect(divider).toBeVisible();
 
     const cdp = await page.context().newCDPSession(page);
     const box = (await readerScroll.boundingBox())!;
 
-    // 1. Short tap toggles reader-menu via touch
+    // 1. Short tap toggles reader-menu via touch (close by tapping reader-scroll BELOW the top menu overlay!)
     await openReaderMenuTouch(page, cdp);
-    await dispatchTouch(cdp, 'touchStart', box.x + box.width - 12, box.y + 12);
+    const closeTapX = box.x + box.width / 2;
+    const closeTapY = box.y + box.height - 24;
+    await dispatchTouch(cdp, 'touchStart', closeTapX, closeTapY);
     await page.waitForTimeout(40);
-    await dispatchTouch(cdp, 'touchEnd', box.x + box.width - 12, box.y + 12);
+    await dispatchTouch(cdp, 'touchEnd', closeTapX, closeTapY);
+    await expect(page.getByTestId('reader-menu')).toBeHidden({ timeout: 5_000 });
 
     // 2. Touch drag scroll changes scrollTop without triggering lookup
     await dispatchTouch(cdp, 'touchStart', box.x + box.width / 2, box.y + 180);
