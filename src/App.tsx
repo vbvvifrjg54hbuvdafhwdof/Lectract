@@ -56,13 +56,9 @@ import {
   overrideRecordId,
   resolveDisplaySettings,
 } from './engine/displaySettings';
+import { clearLegacyLocalTranslationCache } from './engine/aiTranslation';
 import { initializeStoredFonts, removeImportedFont } from './engine/fontManager';
-import {
-  cancelActiveTranslationJob,
-  enqueueDocumentTranslation,
-  isTranslationModelCached,
-  useTranslationState,
-} from './engine/translationService';
+import { hasAnyTranslation } from './engine/translation';
 import { usePWA } from './hooks/usePWA';
 import { useTheme } from './hooks/useTheme';
 import { BackupRestoreScreen } from './screens/BackupRestoreScreen';
@@ -74,6 +70,7 @@ import { LibraryScreen } from './screens/LibraryScreen';
 import { ReaderScreen } from './screens/ReaderScreen';
 import { VocabularyScreen } from './screens/VocabularyScreen';
 import type {
+  AiTranslationData,
   AppPreferences,
   CharsetName,
   DictionaryEntry,
@@ -92,7 +89,6 @@ import type {
 
 export default function App() {
   const { isOnline } = usePWA();
-  const txState = useTranslationState();
 
   const [booted, setBooted] = useState(false);
   const [screen, setScreen] = useState<ScreenName>('library');
@@ -175,6 +171,8 @@ export default function App() {
     void (async () => {
       try {
         await reloadAllUserData();
+        // Best-effort cleanup of legacy local Transformers.js model cache (zero network calls)
+        void clearLegacyLocalTranslationCache();
         const meta = await loadBundledMeta().catch(() => null);
         if (mounted && meta) setBundledMeta(meta);
         const report = await isFullDictionaryCached().catch(() => null);
@@ -266,6 +264,21 @@ export default function App() {
 
   // --- Translation Sync Helper ---
   const syncTranslatedDocument = useCallback((updated: DocumentItem) => {
+    const validAi =
+      updated.aiTranslation && updated.aiTranslation.contentHash === updated.contentHash
+        ? updated.aiTranslation
+        : undefined;
+    const aiTranslatedCount = validAi
+      ? Object.values(validAi.sentences).filter((s) => Boolean(s.ja && s.ja.trim())).length
+      : 0;
+    const aiPhraseCount = validAi
+      ? Object.values(validAi.sentences).reduce(
+          (sum, s) => sum + (Array.isArray(s.phrases) ? s.phrases.length : 0),
+          0
+        )
+      : 0;
+    const hasTx = hasAnyTranslation(updated);
+
     setActiveDoc((prev) => (prev?.id === updated.id ? updated : prev));
     setDocuments((prev) =>
       prev.map((d) =>
@@ -273,15 +286,16 @@ export default function App() {
           ? {
               ...d,
               updatedAt: updated.updatedAt,
-              hasTranslation: Boolean(
-                updated.translationText && updated.translationText.trim().length > 0
-              ),
+              hasTranslation: hasTx,
               showTranslation: Boolean(updated.showTranslation),
               translationSource: updated.translationSource,
               translationUpToDate:
-                Boolean(updated.translationText && updated.translationText.trim().length > 0) &&
-                (updated.translationSource === 'manual' ||
+                hasTx &&
+                (aiTranslatedCount > 0 ||
+                  updated.translationSource === 'manual' ||
                   updated.translationContentHash === updated.contentHash),
+              aiTranslatedCount,
+              aiPhraseCount,
             }
           : d
       )
@@ -294,7 +308,6 @@ export default function App() {
       const existingInFolder = documents.filter((d) => d.folderId === targetFolderId);
       let maxOrder = existingInFolder.reduce((m, d) => Math.max(m, d.manualOrder), 0);
       let importedCount = 0;
-      const importedDocs: DocumentItem[] = [];
 
       for (const file of files) {
         const rawBytes = await file.arrayBuffer();
@@ -319,7 +332,6 @@ export default function App() {
           contentHash,
         };
         await putDocument(doc);
-        importedDocs.push(doc);
         importedCount++;
         // Yield to keep UI responsive on large multi-file imports
         await new Promise((r) => setTimeout(r, 0));
@@ -328,27 +340,8 @@ export default function App() {
       const nextDocs = await getAllDocumentSummaries();
       setDocuments(nextDocs);
       notify(`${importedCount}件のTXTファイルをインポートしました。`);
-
-      // Automatically generate Japanese translations in the background ONLY if the
-      // selected local model is already cached (zero unexpected network requests offline).
-      if (prefs.autoTranslateOnImport && importedDocs.length > 0) {
-        const cached = await isTranslationModelCached(prefs.translationModelId);
-        if (cached) {
-          for (const doc of importedDocs) {
-            enqueueDocumentTranslation({
-              doc,
-              modelId: prefs.translationModelId,
-              force: false,
-              onDocumentUpdated: syncTranslatedDocument,
-              onFinished: (ok, msg) => {
-                if (!ok && msg) notify(msg);
-              },
-            });
-          }
-        }
-      }
     },
-    [documents, prefs.autoTranslateOnImport, prefs.translationModelId, syncTranslatedDocument, notify]
+    [documents, notify]
   );
 
   const handleCreateFolder = useCallback(
@@ -698,26 +691,47 @@ export default function App() {
       showTranslation: nextShow,
     });
     if (updated) {
-      setActiveDoc(updated);
-      setDocuments((prev) =>
-        prev.map((d) =>
-          d.id === updated.id
-            ? {
-                ...d,
-                updatedAt: updated.updatedAt,
-                hasTranslation: Boolean(updated.translationText && updated.translationText.trim().length > 0),
-                showTranslation: Boolean(updated.showTranslation),
-              }
-            : d
-        )
-      );
-      if (nextShow && (!updated.translationText || !updated.translationText.trim())) {
-        notify('和訳を表示ONにしました（「和訳管理」から登録できます）。');
+      syncTranslatedDocument(updated);
+      if (nextShow && !hasAnyTranslation(updated)) {
+        notify('和訳を表示ONにしました（「AI翻訳」または「和訳管理」から登録できます）。');
       } else {
         notify(nextShow ? '和訳を表示しました。' : '和訳を非表示にしました。');
       }
     }
-  }, [activeDoc, notify]);
+  }, [activeDoc, syncTranslatedDocument, notify]);
+
+  const handleSaveAiTranslation = useCallback(
+    async (data: AiTranslationData | undefined, clearLegacy?: boolean) => {
+      if (!activeDoc) return;
+      const patch: {
+        aiTranslation?: AiTranslationData | undefined;
+        translationText?: string | undefined;
+        showTranslation?: boolean;
+        translationSource?: 'ai' | 'auto' | 'manual' | undefined;
+        translationContentHash?: string | undefined;
+        translationUpdatedAt?: number | undefined;
+      } = {
+        aiTranslation: data,
+      };
+      if (clearLegacy) {
+        patch.translationText = undefined;
+      }
+      if (data === undefined) {
+        if (clearLegacy || !activeDoc.translationText?.trim()) {
+          patch.showTranslation = false;
+        }
+      } else {
+        patch.translationSource = 'ai';
+        patch.translationContentHash = activeDoc.contentHash;
+        patch.translationUpdatedAt = Date.now();
+      }
+      const updated = await updateDocumentTranslation(activeDoc.id, patch);
+      if (updated) {
+        syncTranslatedDocument(updated);
+      }
+    },
+    [activeDoc, syncTranslatedDocument]
+  );
 
   const handleSaveTranslation = useCallback(
     async (translationText: string | undefined) => {
@@ -725,14 +739,16 @@ export default function App() {
       const patch: {
         translationText?: string | undefined;
         showTranslation?: boolean;
-        translationSource?: 'auto' | 'manual' | undefined;
+        translationSource?: 'ai' | 'auto' | 'manual' | undefined;
         translationContentHash?: string | undefined;
         translationUpdatedAt?: number | undefined;
       } = {
         translationText,
       };
       if (translationText === undefined) {
-        patch.showTranslation = false;
+        if (!hasAnyTranslation({ ...activeDoc, translationText: undefined })) {
+          patch.showTranslation = false;
+        }
       } else {
         patch.translationSource = 'manual';
         patch.translationContentHash = activeDoc.contentHash;
@@ -741,33 +757,27 @@ export default function App() {
       const updated = await updateDocumentTranslation(activeDoc.id, patch);
       if (updated) {
         syncTranslatedDocument(updated);
-        notify(translationText === undefined ? '和訳を削除しました。' : '和訳を保存しました。');
+        notify(translationText === undefined ? '手動和訳を削除しました。' : '和訳を保存しました。');
       }
     },
     [activeDoc, syncTranslatedDocument, notify]
   );
 
-  const handleGenerateAutoTranslation = useCallback(
-    (force: boolean) => {
-      if (!activeDoc) return;
-      const queued = enqueueDocumentTranslation({
-        doc: activeDoc,
-        modelId: prefs.translationModelId,
-        force,
-        onDocumentUpdated: (updated) => {
-          syncTranslatedDocument(updated);
-          notify(`「${updated.title}」の和訳を自動生成しました。`);
-        },
-        onFinished: (ok, msg) => {
-          if (!ok && msg) notify(msg);
-        },
-      });
-      if (queued) {
-        notify(`「${activeDoc.title}」の自動翻訳を開始しました。`);
-      }
-    },
-    [activeDoc, prefs.translationModelId, syncTranslatedDocument, notify]
-  );
+  const handleDeleteAllTranslations = useCallback(async () => {
+    if (!activeDoc) return;
+    const updated = await updateDocumentTranslation(activeDoc.id, {
+      translationText: undefined,
+      aiTranslation: undefined,
+      showTranslation: false,
+      translationSource: undefined,
+      translationContentHash: undefined,
+      translationUpdatedAt: undefined,
+    });
+    if (updated) {
+      syncTranslatedDocument(updated);
+      notify('和訳をすべて削除しました。');
+    }
+  }, [activeDoc, syncTranslatedDocument, notify]);
 
   const isReaderVisible =
     (screen === 'reader' ||
@@ -880,8 +890,9 @@ export default function App() {
                 onRegisterEntriesBatch={handleRegisterEntriesBatch}
                 onUnregisterEntry={handleUnregisterByNorm}
                 onToggleTranslation={handleToggleTranslation}
+                onSaveAiTranslation={handleSaveAiTranslation}
                 onSaveTranslation={handleSaveTranslation}
-                onGenerateAutoTranslation={handleGenerateAutoTranslation}
+                onDeleteAllTranslations={handleDeleteAllTranslations}
                 onNotify={notify}
               />
             </div>
@@ -1096,36 +1107,6 @@ export default function App() {
             </div>
           </div>
         )}
-
-      {/* Non-blocking background auto-translation progress bar */}
-      {screen === 'library' && txState.activeJob && (
-        <div
-          data-testid="bg-translation-progress"
-          className="fixed inset-x-0 bottom-0 z-30 border-t border-[#D2D4D9] bg-white/95 px-4 py-2 text-[#14171D] shadow-md backdrop-blur dark:border-[#2C313C] dark:bg-[#151820]/95 dark:text-[#E8EAF0]"
-        >
-          <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 text-xs">
-            <div className="min-w-0 flex-1">
-              <div className="truncate font-medium">
-                自動翻訳中: {txState.activeJob.docTitle} ({txState.activeJob.doneLines}/
-                {txState.activeJob.totalLines} 行 · {txState.activeJob.percent}%)
-              </div>
-              <div className="mt-1 h-1.5 w-full max-w-md overflow-hidden rounded bg-[#E0E0DA] dark:bg-[#242934]">
-                <div
-                  className="h-full bg-[#1F2A44] transition-all dark:bg-[#5A7BE0]"
-                  style={{ width: `${txState.activeJob.percent}%` }}
-                />
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => cancelActiveTranslationJob()}
-              className="shrink-0 rounded border border-[#E5B4B4] px-2.5 py-1 text-[11px] font-medium text-[#B42318] dark:border-[#5C292C] dark:text-[#F87171]"
-            >
-              中止
-            </button>
-          </div>
-        </div>
-      )}
 
       <Toast message={toastMsg} />
     </div>

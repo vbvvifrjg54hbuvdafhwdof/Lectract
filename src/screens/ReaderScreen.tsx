@@ -19,19 +19,20 @@ import {
   speakEnglishOffline,
   unregisterDocumentInWorker,
 } from '../engine/dictionaryStore';
+import {
+  buildPhraseSupplementPrompt,
+  lookupRangePhraseTranslation,
+  parseAndMergePhraseSupplement,
+} from '../engine/aiTranslation';
 import { hexToRgba, resolveFontFamily } from '../engine/displaySettings';
+import { segmentEnglishDocument } from '../engine/sentenceSegmenter';
 import { findTokenAtOffset, splitIntoParagraphBlocks } from '../engine/tokenizer';
 import {
-  hasNonEmptyTranslation,
-  normalizeRangeQueryForTranslation,
+  hasAnyTranslation,
   splitTranslationLines,
 } from '../engine/translation';
-import {
-  downloadTranslationModel,
-  translateRangeFallback,
-  useTranslationState,
-} from '../engine/translationService';
 import type {
+  AiTranslationData,
   AppPreferences,
   DictionaryEntry,
   DictionarySourceMeta,
@@ -63,9 +64,70 @@ interface ReaderScreenProps {
   onRegisterEntriesBatch: (entries: DictionaryEntry[], targetDocId: string) => Promise<void>;
   onUnregisterEntry: (normalizedHeadword: string) => Promise<void>;
   onToggleTranslation: () => Promise<void>;
+  onSaveAiTranslation: (data: AiTranslationData | undefined, clearLegacy?: boolean) => Promise<void>;
   onSaveTranslation: (translationText: string | undefined) => Promise<void>;
-  onGenerateAutoTranslation: (force: boolean) => void;
+  onDeleteAllTranslations: () => Promise<void>;
   onNotify: (msg: string) => void;
+}
+
+async function copyTextSafe(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback below
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function renderTextWithHighlight(
+  text: string,
+  baseStart: number,
+  highlightRange: HighlightRange | null,
+  highlightBg: string
+): React.ReactNode {
+  if (
+    !highlightRange ||
+    highlightRange.end <= baseStart ||
+    highlightRange.start >= baseStart + text.length
+  ) {
+    return <span data-seg-start={baseStart}>{text}</span>;
+  }
+  const relStart = Math.max(0, highlightRange.start - baseStart);
+  const relEnd = Math.min(text.length, highlightRange.end - baseStart);
+  const before = text.slice(0, relStart);
+  const mid = text.slice(relStart, relEnd);
+  const after = text.slice(relEnd);
+  return (
+    <>
+      {before && <span data-seg-start={baseStart}>{before}</span>}
+      <span
+        data-seg-start={baseStart + relStart}
+        data-testid="reader-highlight"
+        style={{
+          backgroundColor: highlightBg,
+          borderRadius: '2px',
+        }}
+      >
+        {mid}
+      </span>
+      {after && <span data-seg-start={baseStart + relEnd}>{after}</span>}
+    </>
+  );
 }
 
 /**
@@ -291,8 +353,9 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   onRegisterEntriesBatch,
   onUnregisterEntry,
   onToggleTranslation,
+  onSaveAiTranslation,
   onSaveTranslation,
-  onGenerateAutoTranslation,
+  onDeleteAllTranslations,
   onNotify,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -309,10 +372,9 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   const [highlightRange, setHighlightRange] = useState<HighlightRange | null>(null);
   const [isRangeSelecting, setIsRangeSelecting] = useState(false);
   const [translationModalOpen, setTranslationModalOpen] = useState(false);
+  const [translationModalTab, setTranslationModalTab] = useState<'ai' | 'review' | 'legacy'>('ai');
   const [manualQuery, setManualQuery] = useState('');
   const [progressPct, setProgressPct] = useState(0);
-  const txState = useTranslationState();
-  const isTranslatingThisDoc = txState.activeJob?.docId === doc.id;
 
   // Track exact logical character offset at top of viewport
   const currentCharOffsetRef = useRef<number>(initialCharOffset);
@@ -386,11 +448,27 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   }, [ds.fullscreenReader]);
 
   const paragraphs = useMemo(() => splitIntoParagraphBlocks(doc.content), [doc.content]);
+  const sentences = useMemo(() => segmentEnglishDocument(doc.content), [doc.content]);
+  const validAiData = useMemo(
+    () =>
+      doc.aiTranslation && doc.aiTranslation.contentHash === doc.contentHash
+        ? doc.aiTranslation
+        : undefined,
+    [doc.aiTranslation, doc.contentHash]
+  );
+  const hasAiTranslation = useMemo(
+    () =>
+      Boolean(
+        validAiData &&
+          Object.values(validAiData.sentences).some((s) => Boolean(s.ja && s.ja.trim()))
+      ),
+    [validAiData]
+  );
   const jaLines = useMemo(
     () => splitTranslationLines(doc.translationText),
     [doc.translationText]
   );
-  const hasTranslation = hasNonEmptyTranslation(doc.translationText);
+  const hasTranslation = hasAnyTranslation(doc);
   const showTranslation = Boolean(doc.showTranslation);
 
   const enFont = useMemo(
@@ -498,6 +576,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     ds.enTextAlign,
     showTranslation,
     doc.translationText,
+    doc.aiTranslation,
     ds.jaFontId,
     ds.jaFontSizePx,
     ds.jaFontWeight,
@@ -713,29 +792,9 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
 
   // Two-stage range-selection lookup (triggered when dragging across 2+ words after long-press):
   //   Stage 1: Dictionary lookup (always priority; registers ONLY matched idiom entries).
-  //   Stage 2: If NO dictionary entry matches, show isolated offline EN->JA auto-translation
-  //            (never auto-registered, never treated as a dictionary sense, never exported to Anki).
-  const runRangeTranslationFallback = useCallback(
-    async (selectedText: string, seq: number, docIdAtStart: string) => {
-      const normalized = normalizeRangeQueryForTranslation(selectedText);
-      if (!normalized) return;
-      setRangeTranslation({
-        query: normalized,
-        status: 'loading',
-        modelId: prefs.translationModelId,
-      });
-      const tr = await translateRangeFallback({
-        selectedText: normalized,
-        modelId: prefs.translationModelId,
-      });
-      if (seq !== lookupSeqRef.current || docIdAtStart !== activeDocIdRef.current) {
-        return;
-      }
-      setRangeTranslation(tr);
-    },
-    [prefs.translationModelId]
-  );
-
+  //   Stage 2: If NO dictionary entry matches, look up offline imported AI phrase alignments
+  //            (exact -> contiguous DP combined -> not_found with copyable supplement prompt).
+  //            Never auto-registered, never treated as a dictionary sense, never exported to Anki.
   const executeRangeLookup = useCallback(
     async (startOffset: number, endOffset: number, preallocatedSeq?: number) => {
       const seq = preallocatedSeq ?? ++lookupSeqRef.current;
@@ -773,11 +832,15 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             await onRegisterEntriesBatch(autoEntries, docIdAtStart);
           }
         } else if (!res.errorMessage && res.entries.length === 0) {
-          // Stage 2: Dictionary miss on multi-word range -> auto-translate fallback.
+          // Stage 2: Dictionary miss on multi-word range -> offline AI phrase lookup.
           // Works even when interlinear Japanese translation display is OFF.
-          const selectedRaw = doc.content.slice(startOffset, endOffset) || res.query;
-          setLookupLoading(false);
-          void runRangeTranslationFallback(selectedRaw, seq, docIdAtStart);
+          const tr = lookupRangePhraseTranslation({
+            doc,
+            sentences,
+            startOffset,
+            endOffset,
+          });
+          setRangeTranslation(tr);
         }
       } catch (err) {
         if (seq === lookupSeqRef.current) {
@@ -790,30 +853,66 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
       }
     },
     [
-      doc.content,
+      doc,
+      sentences,
       prefs.activeDictId,
       prefs.hapticFeedback,
       externalDicts,
       onRegisterEntriesBatch,
-      runRangeTranslationFallback,
       onNotify,
     ]
   );
 
-  const handleDownloadModelFromCard = useCallback(async () => {
-    const targetQuery = rangeTranslation?.query;
-    const seq = lookupSeqRef.current;
-    const docIdAtStart = activeDocIdRef.current;
-    try {
-      const ok = await downloadTranslationModel(prefs.translationModelId);
-      if (ok && targetQuery) {
-        onNotify('翻訳モデルを保存しました。選択範囲を自動翻訳します。');
-        await runRangeTranslationFallback(targetQuery, seq, docIdAtStart);
-      }
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : '翻訳モデルの取得に失敗しました。');
+  const handleCopySupplementPrompt = useCallback(async (): Promise<boolean> => {
+    if (!rangeTranslation) return false;
+    const built = buildPhraseSupplementPrompt({
+      docTitle: doc.title,
+      contentHash: doc.contentHash,
+      sentences,
+      startOffset: rangeTranslation.startOffset,
+      endOffset: rangeTranslation.endOffset,
+    });
+    if (!built) {
+      onNotify('対象範囲の文情報を取得できませんでした。');
+      return false;
     }
-  }, [rangeTranslation?.query, prefs.translationModelId, runRangeTranslationFallback, onNotify]);
+    const ok = await copyTextSafe(built.promptText);
+    if (ok) {
+      onNotify('追加翻訳プロンプトをコピーしました。AIに貼り付けてJSONを取得してください。');
+    } else {
+      onNotify('クリップボードへのコピーに失敗しました。');
+    }
+    return ok;
+  }, [rangeTranslation, doc.title, doc.contentHash, sentences, onNotify]);
+
+  const handleSaveSupplementJson = useCallback(
+    async (rawJson: string): Promise<{ ok: boolean; message: string }> => {
+      const parsed = parseAndMergePhraseSupplement({
+        rawText: rawJson,
+        doc,
+      });
+      if (!parsed.ok || !parsed.data) {
+        return { ok: false, message: parsed.error ?? '語句和訳JSONの検証に失敗しました。' };
+      }
+      await onSaveAiTranslation(parsed.data, false);
+      if (rangeTranslation) {
+        const refreshed = lookupRangePhraseTranslation({
+          doc: {
+            content: doc.content,
+            contentHash: doc.contentHash,
+            aiTranslation: parsed.data,
+          },
+          sentences,
+          startOffset: rangeTranslation.startOffset,
+          endOffset: rangeTranslation.endOffset,
+        });
+        setRangeTranslation(refreshed);
+      }
+      onNotify(`語句のAI和訳を${parsed.addedPhrases.length}件登録しました。`);
+      return { ok: true, message: '' };
+    },
+    [doc, sentences, rangeTranslation, onSaveAiTranslation, onNotify]
+  );
 
   // Prevent native touch scrolling while actively dragging a word range after long-press
   useEffect(() => {
@@ -1159,6 +1258,19 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
+                data-testid="reader-ai-translate-btn"
+                onClick={() => {
+                  setTranslationModalTab('ai');
+                  setTranslationModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded px-2.5 py-1.5 text-xs font-medium text-[#1F2A44] hover:bg-[#EFEFEA] dark:text-[#A8BEF8] dark:hover:bg-[#232833]"
+                title="AI翻訳（プロンプト出力・JSON取込）"
+              >
+                <Languages className="h-3.5 w-3.5" />
+                AI翻訳
+              </button>
+              <button
+                type="button"
                 onClick={onOpenDisplaySettings}
                 className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded px-2.5 py-1.5 text-xs hover:bg-[#EFEFEA] dark:hover:bg-[#232833]"
                 title="表示設定"
@@ -1241,15 +1353,100 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
               );
             }
 
-            const jaLine = showTranslation ? (jaLines[p.index] ?? '') : '';
-            const hasJa = showTranslation && jaLine.trim().length > 0;
-            const enMarginBottom = hasJa ? `${ds.enJaGapPx}px` : `${ds.enParagraphSpacingPx}px`;
+            // Per-sentence AI translation layout when enabled and AI data is available
+            if (showTranslation && hasAiTranslation && validAiData) {
+              const endingSentences = sentences.filter(
+                (s) => s.endOffset > p.start && s.endOffset <= p.end
+              );
+              if (endingSentences.length > 0) {
+                const chunks: Array<{
+                  start: number;
+                  end: number;
+                  text: string;
+                  ja: string;
+                }> = [];
+                let cursor = p.start;
+                for (const s of endingSentences) {
+                  const cutEnd = Math.min(p.end, s.endOffset);
+                  if (cutEnd > cursor) {
+                    chunks.push({
+                      start: cursor,
+                      end: cutEnd,
+                      text: doc.content.slice(cursor, cutEnd),
+                      ja: validAiData.sentences[s.id]?.ja?.trim() ?? '',
+                    });
+                    cursor = cutEnd;
+                  }
+                }
+                if (cursor < p.end) {
+                  chunks.push({
+                    start: cursor,
+                    end: p.end,
+                    text: doc.content.slice(cursor, p.end),
+                    ja: '',
+                  });
+                }
 
-            // Single-occurrence or drag-range highlight (zero width/height/layout change)
-            const hasHighlight =
-              highlightRange !== null &&
-              highlightRange.end > p.start &&
-              highlightRange.start < p.end;
+                return (
+                  <React.Fragment key={p.index}>
+                    {chunks.map((chunk, cIdx) => {
+                      const isLast = cIdx === chunks.length - 1;
+                      const chunkHasJa = chunk.ja.length > 0;
+                      const chunkEnMarginBottom = chunkHasJa
+                        ? `${ds.enJaGapPx}px`
+                        : isLast
+                        ? `${ds.enParagraphSpacingPx}px`
+                        : '0px';
+                      return (
+                        <React.Fragment key={`${p.index}-${chunk.start}`}>
+                          <p
+                            data-p-start={chunk.start}
+                            data-p-end={chunk.end}
+                            className="whitespace-pre-wrap break-words"
+                            style={{
+                              marginTop: 0,
+                              marginBottom: chunkEnMarginBottom,
+                            }}
+                          >
+                            {renderTextWithHighlight(
+                              chunk.text,
+                              chunk.start,
+                              highlightRange,
+                              highlightBg
+                            )}
+                          </p>
+                          {chunkHasJa && (
+                            <div
+                              data-translation-block="true"
+                              data-testid="reader-translation-line"
+                              className="select-none whitespace-pre-wrap break-words"
+                              style={{
+                                marginTop: 0,
+                                marginBottom: `${ds.jaNextEnGapPx}px`,
+                                fontFamily: jaFont.cssFamily,
+                                fontSize: `${ds.jaFontSizePx}px`,
+                                fontWeight: ds.jaFontWeight,
+                                color: ds.jaTextColor,
+                                letterSpacing: `${ds.jaLetterSpacingEm}em`,
+                                lineHeight: ds.jaLineHeight,
+                              }}
+                            >
+                              {chunk.ja}
+                            </div>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+                  </React.Fragment>
+                );
+              }
+            }
+
+            // Default paragraph rendering (translation OFF, cross-line sentence start, or legacy line-aligned TXT)
+            const jaLine =
+              showTranslation && !hasAiTranslation ? (jaLines[p.index] ?? '') : '';
+            const hasJa = showTranslation && !hasAiTranslation && jaLine.trim().length > 0;
+            const enMarginBottom = hasJa ? `${ds.enJaGapPx}px` : `${ds.enParagraphSpacingPx}px`;
 
             const jaBlock = hasJa ? (
               <div
@@ -1271,31 +1468,6 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
               </div>
             ) : null;
 
-            if (!hasHighlight) {
-              return (
-                <React.Fragment key={p.index}>
-                  <p
-                    data-p-start={p.start}
-                    data-p-end={p.end}
-                    className="whitespace-pre-wrap break-words"
-                    style={{
-                      marginTop: 0,
-                      marginBottom: enMarginBottom,
-                    }}
-                  >
-                    <span data-seg-start={p.start}>{p.text}</span>
-                  </p>
-                  {jaBlock}
-                </React.Fragment>
-              );
-            }
-
-            const relStart = Math.max(0, highlightRange.start - p.start);
-            const relEnd = Math.min(p.text.length, highlightRange.end - p.start);
-            const before = p.text.slice(0, relStart);
-            const mid = p.text.slice(relStart, relEnd);
-            const after = p.text.slice(relEnd);
-
             return (
               <React.Fragment key={p.index}>
                 <p
@@ -1307,34 +1479,13 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
                     marginBottom: enMarginBottom,
                   }}
                 >
-                  {before && <span data-seg-start={p.start}>{before}</span>}
-                  <span
-                    data-seg-start={p.start + relStart}
-                    data-testid="reader-highlight"
-                    style={{
-                      backgroundColor: highlightBg,
-                      borderRadius: '2px',
-                    }}
-                  >
-                    {mid}
-                  </span>
-                  {after && <span data-seg-start={p.start + relEnd}>{after}</span>}
+                  {renderTextWithHighlight(p.text, p.start, highlightRange, highlightBg)}
                 </p>
                 {jaBlock}
               </React.Fragment>
             );
           })}
         </div>
-
-        {/* Non-blocking auto-translation progress badge (does NOT shift text) */}
-        {isTranslatingThisDoc && txState.activeJob && (
-          <div
-            data-testid="reader-translation-progress"
-            className="pointer-events-none absolute right-3 top-2 z-20 rounded border border-[#D2D4D9]/80 bg-white/90 px-2 py-0.5 text-[11px] tabular-nums text-[#1F2A44] shadow-sm backdrop-blur-sm dark:border-[#323846]/80 dark:bg-[#151820]/90 dark:text-[#C5D2F5]"
-          >
-            自動翻訳中 {txState.activeJob.doneLines}/{txState.activeJob.totalLines} ({txState.activeJob.percent}%)
-          </div>
-        )}
 
         {/* Quiet reading progress indicator inside bottom-right of reader pane */}
         {ds.showReadingProgress && (
@@ -1436,15 +1587,11 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             <RangeTranslationCard
               result={rangeTranslation}
               textColor={ds.dictTextColor}
-              onDownloadModel={() => void handleDownloadModelFromCard()}
-              onRetry={() => {
-                if (rangeTranslation.query) {
-                  void runRangeTranslationFallback(
-                    rangeTranslation.query,
-                    lookupSeqRef.current,
-                    activeDocIdRef.current
-                  );
-                }
+              onCopySupplementPrompt={handleCopySupplementPrompt}
+              onSaveSupplementJson={handleSaveSupplementJson}
+              onOpenAiTranslateModal={() => {
+                setTranslationModalTab('ai');
+                setTranslationModalOpen(true);
               }}
             />
           ) : (
@@ -1496,7 +1643,10 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
             <button
               type="button"
               data-testid="translation-manage-btn"
-              onClick={() => setTranslationModalOpen(true)}
+              onClick={() => {
+                setTranslationModalTab(hasAiTranslation || !hasTranslation ? 'ai' : 'legacy');
+                setTranslationModalOpen(true);
+              }}
               className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded border border-[#D2D4D9] bg-white px-3 py-1.5 text-xs text-[#32363F] hover:bg-[#EFEFEA] dark:border-[#323846] dark:bg-[#161921] dark:text-[#CFD4DE] dark:hover:bg-[#232731]"
             >
               和訳管理
@@ -1510,14 +1660,11 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
 
       {translationModalOpen && (
         <TranslationManagerModal
-          docId={doc.id}
-          docTitle={doc.title}
-          enContent={doc.content}
-          initialTranslation={doc.translationText ?? ''}
-          translationSource={doc.translationSource}
-          modelId={prefs.translationModelId}
-          onGenerateAutoTranslation={onGenerateAutoTranslation}
-          onSave={onSaveTranslation}
+          doc={doc}
+          initialTab={translationModalTab}
+          onSaveAiTranslation={onSaveAiTranslation}
+          onSaveLegacyTranslation={onSaveTranslation}
+          onDeleteAllTranslations={onDeleteAllTranslations}
           onClose={() => setTranslationModalOpen(false)}
           onNotify={onNotify}
         />

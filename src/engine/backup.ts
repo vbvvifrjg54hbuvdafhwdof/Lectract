@@ -416,6 +416,19 @@ async function parseAndValidateBackupPayload(
     if (d.folderId !== null && !folderIdSet.has(d.folderId)) {
       errors.push(`英文「${d.title}」が存在しないフォルダ (${d.folderId}) を参照しています。`);
     }
+    if (d.aiTranslation !== undefined) {
+      const ai = d.aiTranslation;
+      if (
+        !ai ||
+        typeof ai !== 'object' ||
+        typeof ai.contentHash !== 'string' ||
+        !ai.sentences ||
+        typeof ai.sentences !== 'object' ||
+        Array.isArray(ai.sentences)
+      ) {
+        errors.push(`英文「${d.title}」のAI翻訳データ形式が不正です。`);
+      }
+    }
   }
   // Strict dangling reference & bounds checks (rejected rather than silently restored as orphans)
   const seenPosDocIds = new Set<string>();
@@ -943,21 +956,8 @@ export async function restoreBackupZip(params: {
           defaultSplitRatio: storedPrefs.defaultSplitRatio ?? appPrefs.defaultSplitRatio,
           sortMode: storedPrefs.sortMode ?? appPrefs.sortMode,
           sortDirection: storedPrefs.sortDirection ?? appPrefs.sortDirection,
-          translationModelId:
-            storedPrefs.translationModelId ??
-            appPrefs.translationModelId ??
-            'Xenova/opus-mt-en-jap',
-          autoTranslateOnImport:
-            storedPrefs.autoTranslateOnImport ??
-            appPrefs.autoTranslateOnImport ??
-            true,
         }
-      : {
-          ...appPrefs,
-          activeDictId: 'bundled',
-          translationModelId: appPrefs.translationModelId ?? 'Xenova/opus-mt-en-jap',
-          autoTranslateOnImport: appPrefs.autoTranslateOnImport ?? true,
-        };
+      : { ...appPrefs, activeDictId: 'bundled' };
 
     const existingFolders = new Map(existingFoldersList.map((f) => [f.id, f]));
     const existingDocs = new Map(existingDocsList.map((d) => [d.id, d]));

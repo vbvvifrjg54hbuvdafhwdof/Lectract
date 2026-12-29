@@ -43,18 +43,18 @@ export interface DocumentItem {
   updatedAt: number;
   lastReadAt: number | null;
   contentHash: string;
-  /** Optional interlinear Japanese translation text, aligned line-by-line by hard '\n' breaks. Never alters English `content` or offsets. */
+  /** Optional interlinear Japanese translation text, aligned line-by-line by hard '\n' breaks (legacy/manual helper). Never alters English `content` or offsets. */
   translationText?: string;
   /** Optional per-document translation visibility toggle (default: false). */
   showTranslation?: boolean;
-  /** Whether the stored translation was generated automatically or edited/imported manually. */
-  translationSource?: 'auto' | 'manual';
-  /** Content hash of the English document when the translation was generated (avoids redundant regeneration). */
+  /** Whether the stored translation was imported from AI JSON or edited manually. */
+  translationSource?: 'ai' | 'auto' | 'manual';
+  /** Content hash of the English document when the translation was saved. */
   translationContentHash?: string;
-  /** Model ID used when the translation was generated automatically. */
-  translationModelId?: string;
   /** Timestamp (ms) when the translation was last updated. */
   translationUpdatedAt?: number;
+  /** Sentence-level AI translation & phrase alignment map (strictly offline in IndexedDB). */
+  aiTranslation?: AiTranslationData;
 }
 
 export interface DocumentSummary {
@@ -71,8 +71,10 @@ export interface DocumentSummary {
   contentHash: string;
   hasTranslation?: boolean;
   showTranslation?: boolean;
-  translationSource?: 'auto' | 'manual';
+  translationSource?: 'ai' | 'auto' | 'manual';
   translationUpToDate?: boolean;
+  aiTranslatedCount?: number;
+  aiPhraseCount?: number;
 }
 
 export interface ReadingPosition {
@@ -331,54 +333,68 @@ export interface AppPreferences {
   defaultSplitRatio: number;
   sortMode: SortMode;
   sortDirection: SortDirection;
-  translationModelId: string;
-  autoTranslateOnImport: boolean;
 }
 
-export interface TranslationModelOption {
+export interface AiPhraseAlignment {
+  sentenceId: string;
+  startTokenId: string;
+  endTokenId: string;
+  startOffset: number;
+  endOffset: number;
+  en: string;
+  ja: string;
+}
+
+export interface AiSentenceTranslation {
   id: string;
-  name: string;
-  badge: string;
-  approxSizeLabel: string;
-  memoryNote: string;
-  accuracyNote: string;
-  dtype: 'q8' | 'fp32';
-  srcLang?: string;
-  tgtLang?: string;
+  startOffset: number;
+  endOffset: number;
+  en: string;
+  ja: string;
+  phrases: AiPhraseAlignment[];
+  updatedAt: number;
 }
 
-export interface TranslationDownloadProgress {
-  modelId: string;
-  file: string;
-  progress: number; // 0..100
-  loaded: number;
-  total: number;
-  status: 'initiate' | 'progress' | 'done' | 'ready';
+export interface AiTranslationData {
+  schemaVersion: number;
+  contentHash: string;
+  sentences: Record<string, AiSentenceTranslation>;
+  updatedAt: number;
 }
 
-export interface TranslationJobProgress {
-  jobId: number;
-  docId: string;
-  docTitle: string;
-  modelId: string;
-  doneLines: number;
-  totalLines: number;
-  percent: number;
+export interface AiTranslationPromptChunk {
+  partIndex: number;
+  totalParts: number;
+  sentenceIds: string[];
+  startId: string;
+  endId: string;
+  promptText: string;
+}
+
+export interface AiTranslationImportReport {
+  ok: boolean;
+  errors: string[];
+  warnings: string[];
+  importedSentenceCount: number;
+  importedPhraseCount: number;
+  totalSentenceCount: number;
+  missingSentenceIds: string[];
+  data: AiTranslationData | null;
 }
 
 export type RangeTranslationStatus =
-  | 'loading'
-  | 'ok'
-  | 'model_not_cached'
-  | 'offline'
-  | 'error';
+  | 'exact'
+  | 'combined'
+  | 'not_found'
+  | 'no_ai_translation';
 
 export interface RangeTranslationResult {
   query: string;
   status: RangeTranslationStatus;
+  startOffset: number;
+  endOffset: number;
   translatedText?: string;
-  modelId: string;
-  elapsedMs?: number;
+  matchedPhrases?: AiPhraseAlignment[];
   errorMessage?: string;
 }
 

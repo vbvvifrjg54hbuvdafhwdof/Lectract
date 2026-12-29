@@ -104,8 +104,6 @@ export const DEFAULT_APP_PREFS: AppPreferences = {
   defaultSplitRatio: 0.56,
   sortMode: 'manual',
   sortDirection: 'asc',
-  translationModelId: 'Xenova/opus-mt-en-jap',
-  autoTranslateOnImport: true,
 };
 
 export { DB_NAME, DB_VERSION, REQUIRED_OBJECT_STORES } from './constants';
@@ -481,25 +479,39 @@ export async function deleteFoldersCascade(folderIds: string[]): Promise<void> {
 export async function getAllDocumentSummaries(): Promise<DocumentSummary[]> {
   const db = await getDb();
   const docs = await db.getAll('documents');
-  return docs.map((d) => ({
-    id: d.id,
-    title: d.title,
-    folderId: d.folderId,
-    charset: d.charset,
-    charCount: d.charCount,
-    wordCount: d.wordCount,
-    manualOrder: d.manualOrder,
-    createdAt: d.createdAt,
-    updatedAt: d.updatedAt,
-    lastReadAt: d.lastReadAt,
-    contentHash: d.contentHash,
-    hasTranslation: Boolean(d.translationText && d.translationText.trim().length > 0),
-    showTranslation: Boolean(d.showTranslation),
-    translationSource: d.translationSource,
-    translationUpToDate:
-      Boolean(d.translationText && d.translationText.trim().length > 0) &&
-      (d.translationSource === 'manual' || d.translationContentHash === d.contentHash),
-  }));
+  return docs.map((d) => {
+    const aiSentences =
+      d.aiTranslation && d.aiTranslation.contentHash === d.contentHash
+        ? Object.values(d.aiTranslation.sentences ?? {})
+        : [];
+    const aiTranslatedCount = aiSentences.filter((s) => Boolean(s.ja?.trim())).length;
+    const aiPhraseCount = aiSentences.reduce(
+      (sum, s) => sum + (Array.isArray(s.phrases) ? s.phrases.length : 0),
+      0
+    );
+    const hasLegacy = Boolean(d.translationText && d.translationText.trim().length > 0);
+    return {
+      id: d.id,
+      title: d.title,
+      folderId: d.folderId,
+      charset: d.charset,
+      charCount: d.charCount,
+      wordCount: d.wordCount,
+      manualOrder: d.manualOrder,
+      createdAt: d.createdAt,
+      updatedAt: d.updatedAt,
+      lastReadAt: d.lastReadAt,
+      contentHash: d.contentHash,
+      hasTranslation: hasLegacy || aiTranslatedCount > 0,
+      showTranslation: Boolean(d.showTranslation),
+      translationSource: d.translationSource,
+      translationUpToDate:
+        (aiTranslatedCount > 0 && d.aiTranslation?.contentHash === d.contentHash) ||
+        (hasLegacy && (d.translationSource === 'manual' || d.translationContentHash === d.contentHash)),
+      aiTranslatedCount,
+      aiPhraseCount,
+    };
+  });
 }
 
 export async function getAllDocumentsFull(): Promise<DocumentItem[]> {
@@ -522,10 +534,10 @@ export async function updateDocumentTranslation(
   patch: {
     translationText?: string | undefined;
     showTranslation?: boolean;
-    translationSource?: 'auto' | 'manual' | undefined;
+    translationSource?: 'ai' | 'auto' | 'manual' | undefined;
     translationContentHash?: string | undefined;
-    translationModelId?: string | undefined;
     translationUpdatedAt?: number | undefined;
+    aiTranslation?: DocumentItem['aiTranslation'];
   }
 ): Promise<DocumentItem | undefined> {
   const db = await getDb();
@@ -542,12 +554,25 @@ export async function updateDocumentTranslation(
   if ('translationText' in patch) {
     if (patch.translationText === undefined || patch.translationText === '') {
       delete updated.translationText;
-      delete updated.translationSource;
-      delete updated.translationContentHash;
-      delete updated.translationModelId;
-      delete updated.translationUpdatedAt;
+      if (!('aiTranslation' in patch) && !updated.aiTranslation) {
+        delete updated.translationSource;
+        delete updated.translationContentHash;
+        delete updated.translationUpdatedAt;
+      }
     } else {
       updated.translationText = patch.translationText;
+    }
+  }
+  if ('aiTranslation' in patch) {
+    if (patch.aiTranslation === undefined) {
+      delete updated.aiTranslation;
+      if (!updated.translationText) {
+        delete updated.translationSource;
+        delete updated.translationContentHash;
+        delete updated.translationUpdatedAt;
+      }
+    } else {
+      updated.aiTranslation = patch.aiTranslation;
     }
   }
   if ('translationSource' in patch) {
@@ -557,10 +582,6 @@ export async function updateDocumentTranslation(
   if ('translationContentHash' in patch) {
     if (patch.translationContentHash === undefined) delete updated.translationContentHash;
     else updated.translationContentHash = patch.translationContentHash;
-  }
-  if ('translationModelId' in patch) {
-    if (patch.translationModelId === undefined) delete updated.translationModelId;
-    else updated.translationModelId = patch.translationModelId;
   }
   if ('translationUpdatedAt' in patch) {
     if (patch.translationUpdatedAt === undefined) delete updated.translationUpdatedAt;

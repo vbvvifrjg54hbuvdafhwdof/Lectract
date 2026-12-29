@@ -1,126 +1,312 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import {
+  AI_TRANSLATION_SCHEMA_VERSION,
+  buildFullTranslationPromptChunks,
+  buildMissingSentencesPrompt,
+  buildPhraseSupplementPrompt,
+  extractJsonFromAiOutput,
+  getShortDocHash,
+  lookupRangePhraseTranslation,
+  parseAndMergePhraseSupplement,
+  parseAndValidateAiTranslationImport,
+} from '../src/engine/aiTranslation';
 import { buildAnkiTxt } from '../src/engine/ankiExporter';
 import {
-  analyzeTranslationAlignment,
-  normalizeRangeQueryForTranslation,
-  sanitizeSingleLineTranslation,
-  shouldSkipAutoTranslation,
-  splitEnglishLinesForTranslation,
-  splitLineIntoTranslationChunks,
-} from '../src/engine/translation';
-import {
-  DEFAULT_TRANSLATION_MODEL_ID,
-  TRANSLATION_MODELS,
-  getTranslationModelOption,
-  resolveSafeTranslationModelId,
-} from '../src/engine/translationModels';
+  findSentenceForOffset,
+  formatSentenceWithTokenIds,
+  segmentEnglishDocument,
+} from '../src/engine/sentenceSegmenter';
+import { analyzeTranslationAlignment, hasAnyTranslation } from '../src/engine/translation';
 import type { RegisteredEntry } from '../src/types/models';
 
-describe('Translation model catalog', () => {
-  it('defaults to lightweight iPadOS-safe Opus-MT EN->JA model with optional high-accuracy NLLB', () => {
-    assert.equal(DEFAULT_TRANSLATION_MODEL_ID, 'Xenova/opus-mt-en-jap');
-    assert.ok(TRANSLATION_MODELS.length >= 2);
-    const def = getTranslationModelOption(undefined);
-    assert.equal(def.id, 'Xenova/opus-mt-en-jap');
-    assert.equal(def.dtype, 'q8');
+describe('Sentence segmentation (offset-preserving)', () => {
+  it('protects abbreviations, decimals, initials, and merges cross-line sentences while keeping blank-line paragraph boundaries', () => {
+    const content = [
+      'Dr. Smith and J. K. Rowling met in the U.S. at 3.14 p.m.',
+      'They discussed e.g. novels, i.e. fiction, across',
+      'multiple lines without ending early.',
+      '',
+      'Wait... is that true? Yes!',
+    ].join('\n');
 
-    const nllb = getTranslationModelOption('Xenova/nllb-200-distilled-600M');
-    assert.equal(nllb.srcLang, 'eng_Latn');
-    assert.equal(nllb.tgtLang, 'jpn_Jpan');
+    const sentences = segmentEnglishDocument(content);
+    assert.equal(sentences.length, 4, `expected 4 sentences, got ${sentences.length}: ${sentences.map((s) => s.normalizedText).join(' | ')}`);
+    assert.equal(sentences[0].id, 'S001');
+    assert.equal(sentences[0].normalizedText, 'Dr. Smith and J. K. Rowling met in the U.S. at 3.14 p.m.');
+    assert.equal(sentences[1].id, 'S002');
+    assert.equal(
+      sentences[1].normalizedText,
+      'They discussed e.g. novels, i.e. fiction, across multiple lines without ending early.'
+    );
+    assert.equal(sentences[2].id, 'S003');
+    assert.equal(sentences[2].normalizedText, 'Wait... is that true?');
+    assert.equal(sentences[3].id, 'S004');
+    assert.equal(sentences[3].normalizedText, 'Yes!');
 
-    assert.equal(resolveSafeTranslationModelId('unknown/model'), DEFAULT_TRANSLATION_MODEL_ID);
+    // Verify exact UTF-16 offset preservation (never mutates original text)
+    for (const s of sentences) {
+      assert.equal(content.slice(s.startOffset, s.endOffset), s.rawText);
+      for (const t of s.tokens) {
+        assert.equal(content.slice(t.start, t.end), t.text);
+      }
+    }
+
+    // Token ID formatting embeds [t1], [t2], ...
+    const tokenized = formatSentenceWithTokenIds(sentences[0]);
+    assert.ok(tokenized.includes('[t1]Dr.'));
+  });
+
+  it('locates sentences by UTF-16 range', () => {
+    const content = 'First sentence here. Second sentence follows.';
+    const sentences = segmentEnglishDocument(content);
+    const secondStart = content.indexOf('Second');
+    const found = findSentenceForOffset(sentences, secondStart, secondStart + 6);
+    assert.equal(found?.id, 'S002');
   });
 });
 
-describe('Logical line preservation and sentence chunking', () => {
-  it('preserves exact hard newline breaks and blank lines for 1:1 alignment', () => {
-    const en = 'First paragraph.\n\nSecond paragraph.\n';
-    const lines = splitEnglishLinesForTranslation(en);
-    assert.deepEqual(lines, ['First paragraph.', '', 'Second paragraph.']);
+describe('Prompt generation and chunking', () => {
+  it('embeds docHash, quality guidelines, token IDs, and splits long docs with context sentences', () => {
+    const content = Array.from(
+      { length: 20 },
+      (_, i) => `Sentence number ${i + 1} explains an important historical development in modern society.`
+    ).join(' ');
+    const sentences = segmentEnglishDocument(content);
+    const hash = 'abcdef1234567890fedcba';
 
-    const generated = ['最初の段落。', '', '2番目の段落。'].join('\n');
-    const report = analyzeTranslationAlignment(en, generated);
+    const chunks = buildFullTranslationPromptChunks({
+      docTitle: 'History Essay',
+      contentHash: hash,
+      sentences,
+      maxCharsPerChunk: 500,
+      contextCount: 1,
+    });
+    assert.ok(chunks.length >= 2, `expected multi-chunk split, got ${chunks.length}`);
+    assert.ok(chunks[0].promptText.includes(getShortDocHash(hash)));
+    assert.ok(chunks[0].promptText.includes('大学入試'));
+    assert.ok(chunks[0].promptText.includes('[t1]'));
+    assert.ok(chunks[1].promptText.includes('参照用'));
+
+    const missing = buildMissingSentencesPrompt({
+      docTitle: 'History Essay',
+      contentHash: hash,
+      sentences,
+      missingIds: ['S005', 'S006'],
+    });
+    assert.ok(missing);
+    assert.ok(missing.includes('S005'));
+    assert.ok(missing.includes('S006'));
+    assert.ok(missing.includes('未翻訳分の再出力'));
+
+    const supplement = buildPhraseSupplementPrompt({
+      docTitle: 'History Essay',
+      contentHash: hash,
+      sentences,
+      startOffset: sentences[0].tokens[0].start,
+      endOffset: sentences[0].tokens[2].end,
+    });
+    assert.ok(supplement);
+    assert.equal(supplement.sentenceId, 'S001');
+    assert.ok(supplement.promptText.includes(getShortDocHash(hash)));
+  });
+});
+
+describe('JSON extraction, validation, partial import, and merge/replace', () => {
+  const content = 'The rapid development of technology changed daily life. Workers adapted quickly.';
+  const contentHash = '0123456789abcdef0123456789abcdef';
+  const shortHash = getShortDocHash(contentHash);
+
+  it('extracts JSON from plain text, markdown code fences, and prose-wrapped AI output', () => {
+    const raw = '{"schemaVersion":1,"sentences":[]}';
+    assert.equal(extractJsonFromAiOutput(raw), raw);
+    assert.equal(extractJsonFromAiOutput('```json\n' + raw + '\n```'), raw);
+    assert.equal(
+      extractJsonFromAiOutput('こちらが翻訳結果です。\n' + raw + '\nよろしくお願いします。'),
+      raw
+    );
+  });
+
+  it('rejects mismatched docHash and supports partial import + merge + token validation', () => {
+    const wrongHash = parseAndValidateAiTranslationImport({
+      rawText: JSON.stringify({
+        schemaVersion: AI_TRANSLATION_SCHEMA_VERSION,
+        docHash: 'deadbeef9999',
+        sentences: [{ id: 'S001', ja: '誤った文書', phrases: [] }],
+      }),
+      doc: { content, contentHash },
+      mode: 'replace',
+    });
+    assert.equal(wrongHash.ok, false);
+    assert.ok(wrongHash.errors[0].includes('docHash'));
+
+    const partial = parseAndValidateAiTranslationImport({
+      rawText: [
+        '```json',
+        JSON.stringify({
+          schemaVersion: AI_TRANSLATION_SCHEMA_VERSION,
+          docHash: shortHash,
+          sentences: [
+            {
+              id: 'S001',
+              ja: '技術の急速な発展は日常生活を変えた。',
+              phrases: [
+                {
+                  start: 't1',
+                  end: 't5',
+                  en: 'The rapid development of technology',
+                  ja: '技術の急速な発展',
+                },
+                {
+                  start: 't99',
+                  end: 't100',
+                  en: 'out of bounds',
+                  ja: '範囲外',
+                },
+              ],
+            },
+          ],
+        }),
+        '```',
+      ].join('\n'),
+      doc: { content, contentHash },
+      mode: 'replace',
+    });
+
+    assert.equal(partial.ok, true);
+    assert.equal(partial.importedSentenceCount, 1);
+    assert.equal(partial.importedPhraseCount, 1);
+    assert.deepEqual(partial.missingSentenceIds, ['S002']);
+    assert.ok(partial.warnings.length >= 1);
+    assert.ok(hasAnyTranslation({ aiTranslation: partial.data! }));
+
+    // Merge S002 without losing S001
+    const merged = parseAndValidateAiTranslationImport({
+      rawText: JSON.stringify({
+        schemaVersion: AI_TRANSLATION_SCHEMA_VERSION,
+        docHash: shortHash,
+        sentences: [
+          {
+            id: 'S002',
+            ja: '労働者たちは素早く適応した。',
+            phrases: [],
+          },
+        ],
+      }),
+      doc: { content, contentHash, aiTranslation: partial.data! },
+      mode: 'merge',
+    });
+    assert.equal(merged.ok, true);
+    assert.equal(merged.missingSentenceIds.length, 0);
+    assert.ok(merged.data?.sentences.S001);
+    assert.ok(merged.data?.sentences.S002);
+  });
+});
+
+describe('Stage-2 offline phrase lookup (exact, combined, never dumps whole sentence)', () => {
+  const content = 'A red wooden chair stood in the corner.';
+  const contentHash = 'fedcba9876543210fedcba9876543210';
+  const shortHash = getShortDocHash(contentHash);
+  const sentences = segmentEnglishDocument(content);
+
+  it('returns exact match, DP contiguous combined cover, not_found, and supports supplement merge', () => {
+    const startRed = content.indexOf('red');
+    const endChair = content.indexOf('chair') + 'chair'.length;
+
+    // No AI translation data yet
+    const none = lookupRangePhraseTranslation({
+      doc: { content, contentHash },
+      sentences,
+      startOffset: startRed,
+      endOffset: endChair,
+    });
+    assert.equal(none.status, 'no_ai_translation');
+
+    // Import two contiguous non-overlapping phrases ("red wooden" and "chair")
+    const imported = parseAndValidateAiTranslationImport({
+      rawText: JSON.stringify({
+        schemaVersion: 1,
+        docHash: shortHash,
+        sentences: [
+          {
+            id: 'S001',
+            ja: '赤い木製の椅子が隅に置かれていた。',
+            phrases: [
+              { start: 't2', end: 't3', en: 'red wooden', ja: '赤い木製の' },
+              { start: 't4', end: 't4', en: 'chair', ja: '椅子' },
+            ],
+          },
+        ],
+      }),
+      doc: { content, contentHash },
+      mode: 'replace',
+    });
+    assert.ok(imported.ok && imported.data);
+
+    // Exact match on "red wooden"
+    const exact = lookupRangePhraseTranslation({
+      doc: { content, contentHash, aiTranslation: imported.data },
+      sentences,
+      startOffset: startRed,
+      endOffset: content.indexOf('wooden') + 'wooden'.length,
+    });
+    assert.equal(exact.status, 'exact');
+    assert.equal(exact.translatedText, '赤い木製の');
+
+    // Combined DP cover on "red wooden chair"
+    const combined = lookupRangePhraseTranslation({
+      doc: { content, contentHash, aiTranslation: imported.data },
+      sentences,
+      startOffset: startRed,
+      endOffset: endChair,
+    });
+    assert.equal(combined.status, 'combined');
+    assert.equal(combined.matchedPhrases?.length, 2);
+
+    // Uncovered range "stood in the" -> MUST return not_found (never dump full sentence!)
+    const miss = lookupRangePhraseTranslation({
+      doc: { content, contentHash, aiTranslation: imported.data },
+      sentences,
+      startOffset: content.indexOf('stood'),
+      endOffset: content.indexOf('the') + 'the'.length,
+    });
+    assert.equal(miss.status, 'not_found');
+    assert.equal(miss.translatedText, undefined);
+
+    // Supplement merge adds "stood in the" and turns lookup into exact hit
+    const supp = parseAndMergePhraseSupplement({
+      rawText: JSON.stringify({
+        schemaVersion: 1,
+        docHash: shortHash,
+        phrases: [
+          { sentenceId: 'S001', start: 't5', end: 't7', en: 'stood in the', ja: '〜の中に立っていた' },
+        ],
+      }),
+      doc: { content, contentHash, aiTranslation: imported.data },
+    });
+    assert.equal(supp.ok, true);
+    const afterSupp = lookupRangePhraseTranslation({
+      doc: { content, contentHash, aiTranslation: supp.data! },
+      sentences,
+      startOffset: content.indexOf('stood'),
+      endOffset: content.indexOf('the') + 'the'.length,
+    });
+    assert.equal(afterSupp.status, 'exact');
+    assert.equal(afterSupp.translatedText, '〜の中に立っていた');
+  });
+});
+
+describe('Legacy line alignment helper and Anki TXT isolation', () => {
+  it('checks legacy line alignment counts accurately', () => {
+    const en = 'First paragraph.\n\nSecond paragraph.\n';
+    const report = analyzeTranslationAlignment(en, '最初の段落。\n\n2番目の段落。');
     assert.equal(report.hasMismatch, false);
     assert.equal(report.enLineCount, 3);
     assert.equal(report.jaLineCount, 3);
-    assert.equal(report.pairs[1].jaLine, '');
   });
 
-  it('splits long exam-style lines at sentence boundaries without breaking abbreviations', () => {
-    const longLine =
-      'Dr. Smith argues that rapid technological progress changes society. ' +
-      'However, many researchers note that institutional adaptation lags behind. ' +
-      'In the U.S. economy, for example, workers often need years to acquire new skills that match emerging industries.';
-    const chunks = splitLineIntoTranslationChunks(longLine, 120);
-    assert.ok(chunks.length >= 2, `expected multiple chunks, got ${chunks.length}`);
-    assert.ok(chunks[0].startsWith('Dr. Smith'), 'must not split on "Dr."');
-    const rejoined = chunks.join(' ');
-    assert.equal(rejoined, longLine);
-  });
-
-  it('keeps very short lines as a single chunk and splits oversized clauses safely', () => {
-    assert.deepEqual(splitLineIntoTranslationChunks('  ', 100), []);
-    assert.deepEqual(splitLineIntoTranslationChunks('Hello world.', 100), ['Hello world.']);
-
-    const singleGiantSentence =
-      'Although the rapid development of digital technology has transformed communication across borders, ' +
-      'many educators remain deeply concerned about its long-term effects on reading comprehension; ' +
-      'consequently, schools are experimenting with balanced curricula.';
-    const chunks = splitLineIntoTranslationChunks(singleGiantSentence, 120);
-    assert.ok(chunks.length >= 2);
-    for (const c of chunks) {
-      assert.ok(c.length <= 125, `chunk exceeded target bound: ${c.length}`);
-    }
-  });
-
-  it('sanitizes line outputs and normalizes dragged multi-line range queries', () => {
-    assert.equal(sanitizeSingleLineTranslation('これは\nテスト\r\nです。'), 'これは テスト です。');
-    assert.equal(
-      normalizeRangeQueryForTranslation('the rapid\n  development of   technology'),
-      'the rapid development of technology'
-    );
-  });
-});
-
-describe('Skip-if-up-to-date regeneration policy', () => {
-  it('skips unchanged auto translations, respects manual edits, and regenerates when forced or content/model changes', () => {
-    const base = {
-      contentHash: 'hash-v1',
-      translationText: '翻訳済み',
-      translationSource: 'auto' as const,
-      translationContentHash: 'hash-v1',
-      translationModelId: 'Xenova/opus-mt-en-jap',
-    };
-
-    assert.equal(shouldSkipAutoTranslation(base, 'Xenova/opus-mt-en-jap', false), true);
-    assert.equal(shouldSkipAutoTranslation(base, 'Xenova/opus-mt-en-jap', true), false);
-    assert.equal(
-      shouldSkipAutoTranslation(base, 'Xenova/nllb-200-distilled-600M', false),
-      false
-    );
-    assert.equal(
-      shouldSkipAutoTranslation({ ...base, contentHash: 'hash-v2' }, 'Xenova/opus-mt-en-jap', false),
-      false
-    );
-    assert.equal(
-      shouldSkipAutoTranslation(
-        { ...base, translationSource: 'manual', contentHash: 'hash-v2' },
-        'Xenova/nllb-200-distilled-600M',
-        false
-      ),
-      true
-    );
-    assert.equal(
-      shouldSkipAutoTranslation({ ...base, translationText: '' }, 'Xenova/opus-mt-en-jap', false),
-      false
-    );
-  });
-});
-
-describe('Anki TXT export isolation from auto-translations', () => {
-  it('exports strictly registered dictionary entries with no auto-translation contamination', () => {
+  it('exports strictly registered dictionary entries with no AI translation contamination', () => {
     const entries: RegisteredEntry[] = [
       {
         id: 'r1',
@@ -148,7 +334,6 @@ describe('Anki TXT export isolation from auto-translations', () => {
     const res = buildAnkiTxt(entries);
     assert.equal(res.cardCount, 1);
     assert.ok(res.content.includes('take into account\t'));
-    assert.ok(!res.content.includes('自動翻訳'));
-    assert.ok(!res.content.includes('Opus-MT'));
+    assert.ok(!res.content.includes('AI和訳'));
   });
 });

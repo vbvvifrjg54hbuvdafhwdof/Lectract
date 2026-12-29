@@ -19,8 +19,6 @@ const DEFAULT_APP_PREFS_BASELINE: AppPreferences = {
   defaultSplitRatio: 0.56,
   sortMode: 'manual',
   sortDirection: 'asc',
-  translationModelId: 'Xenova/opus-mt-en-jap',
-  autoTranslateOnImport: true,
 };
 
 /**
@@ -2001,11 +1999,12 @@ test.describe('Lextract Strict Core Web Workflows', () => {
       page.locator('[data-testid="dict-entry-card"][data-headword="take part in"]')
     ).toBeVisible({ timeout: 20_000 });
 
-    // 6. Non-idiom drag: "red wooden chair" -> Stage-2 auto-translation fallback card
-    // (When local translation model is not yet cached, displays clear model-not-cached notice, never registers!)
+    // 6. Non-idiom drag: "red wooden chair" -> Stage-2 offline AI phrase card
+    // (When no imported AI phrase alignment matches, offers supplement prompt copy, never registers!)
     await dragRange('red', 0, 'chair', 0);
     await expect(page.getByTestId('range-translation-card')).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByTestId('range-translation-card')).toContainText(/自動翻訳/);
+    await expect(page.getByTestId('range-translation-card')).toContainText(/AI和訳/);
+    await expect(page.getByTestId('copy-phrase-prompt-btn')).toBeVisible();
     await expect(
       page.locator('[data-testid="dict-entry-card"]')
     ).toHaveCount(0);
@@ -2049,18 +2048,16 @@ test.describe('Lextract Strict Core Web Workflows', () => {
     });
     expect(Math.abs(topAfterMenu - topBeforeMenu)).toBeLessThanOrEqual(0.5);
 
-    // Open Translation Manager and verify offline auto-translation panel + mismatch warning
+    // Open Translation Manager and verify zero-API AI prompt panel + legacy manual mismatch warning
     await page.getByTestId('translation-manage-btn').click();
     await expect(page.getByTestId('translation-manager-modal')).toBeVisible();
-    await expect(page.getByTestId('auto-translation-panel')).toBeVisible();
-    await expect(page.getByTestId('auto-translation-panel')).toContainText('Opus-MT');
+    await expect(page.getByTestId('ai-prompt-panel')).toBeVisible();
+    await expect(page.getByTestId('copy-ai-prompt-btn')).toBeVisible();
+    await page.getByTestId('tab-legacy-translation').click();
     await page.getByTestId('translation-textarea').fill('朝の光が静かな部屋を満たした。');
     await expect(page.getByTestId('translation-mismatch-warning')).toBeVisible();
-    await page.getByTestId('translation-align-tab').click();
-    await expect(page.getByText('朝の光が静かな部屋を満たした。')).toBeVisible();
 
     // Fix alignment to match 3 lines (including blank line) and save
-    await page.getByRole('button', { name: '編集', exact: true }).click();
     await page
       .getByTestId('translation-textarea')
       .fill('朝の光が静かな部屋を満たした。\n\n彼女は議論に参加した。');
