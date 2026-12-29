@@ -1985,8 +1985,16 @@ test.describe('Lextract Strict Core Web Workflows', () => {
       page.locator('[data-testid="dict-entry-card"][data-headword="come up with"]')
     ).toBeVisible({ timeout: 20_000 });
 
-    // 5. Cross-line drag: "took" (line 6) -> "in" (line 7) -> "take part in"
-    await dragRange('took', 1, 'in', 1);
+    // 5. Cross-line drag: "took" (line 6) -> "in" (line 7; occ=3 because "meeting" contains "in" on lines 3 & 5) -> "take part in"
+    const lookupIdBeforeCrossLine = await page
+      .getByTestId('dict-scroll')
+      .getAttribute('data-lookup-id');
+    await dragRange('took', 1, 'in', 3);
+    await expect
+      .poll(async () => page.getByTestId('dict-scroll').getAttribute('data-lookup-id'), {
+        timeout: 20_000,
+      })
+      .not.toBe(lookupIdBeforeCrossLine);
     await expect(
       page.locator('[data-testid="dict-entry-card"][data-headword="take part in"]')
     ).toBeVisible({ timeout: 20_000 });
@@ -2082,6 +2090,13 @@ test.describe('Lextract Strict Core Web Workflows', () => {
         .first()
         .evaluate((el) => getComputedStyle(el).fontSize)
     ).toBe('21px');
+
+    // Close overlay menu so the top bar does not cover the first English line ("Morning")
+    if (await page.getByTestId('reader-menu').isVisible().catch(() => false)) {
+      const rBox = (await readerScroll.boundingBox())!;
+      await page.mouse.click(rBox.x + rBox.width - 12, rBox.y + rBox.height - 12);
+      await expect(page.getByTestId('reader-menu')).toHaveCount(0);
+    }
 
     // Look up an English word while translation is visible; Anki TXT must NEVER contain Japanese translation lines
     await triggerLongPressOnWord(page, 'Morning', 0, 700);
