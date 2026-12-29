@@ -439,13 +439,52 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     scrollToLogicalOffset,
   ]);
 
+  const positionRestoredRef = useRef<boolean>(false);
   useEffect(() => {
-    const handleResize = () => {
-      scrollToLogicalOffset(currentCharOffsetRef.current);
+    positionRestoredRef.current = positionRestored;
+  }, [positionRestored]);
+
+  useEffect(() => {
+    const scroller = readerScrollRef.current;
+    if (!scroller) return;
+
+    let rafId: number | null = null;
+    let lastWidth = scroller.clientWidth;
+    let lastHeight = scroller.clientHeight;
+
+    const scheduleReanchor = () => {
+      if (!positionRestoredRef.current) return;
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        scrollToLogicalOffset(currentCharOffsetRef.current);
+      });
     };
+
+    const handleResize = () => {
+      lastWidth = scroller.clientWidth;
+      lastHeight = scroller.clientHeight;
+      scheduleReanchor();
+    };
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(() => {
+        const w = scroller.clientWidth;
+        const h = scroller.clientHeight;
+        if (Math.abs(w - lastWidth) <= 1 && Math.abs(h - lastHeight) <= 1) return;
+        lastWidth = w;
+        lastHeight = h;
+        scheduleReanchor();
+      });
+      observer.observe(scroller);
+    }
+
     window.addEventListener('resize', handleResize);
     window.addEventListener('orientationchange', handleResize);
     return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      observer?.disconnect();
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('orientationchange', handleResize);
     };

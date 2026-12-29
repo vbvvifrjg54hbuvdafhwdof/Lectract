@@ -1,0 +1,917 @@
+Run bunx playwright test
+[WebServer] $ vite preview --port "4173" --host "127.0.0.1" --strictPort
+
+Running 22 tests using 1 worker
+
+  ✓  1 [desktop-chromium] › tests/e2e/lextract.spec.ts:770:3 › Lextract Strict Core Web Workflows › subpath startup loads manifest, app-shell-manifest, meta.json v5, variants.json, and SW cleanly (784ms)
+  ✓  2 [desktop-chromium] › tests/e2e/lextract.spec.ts:810:3 › Lextract Strict Core Web Workflows › TXT import preserves exact title/whitespace/Unicode; manual search resolves v5 variants & reference-only hits (4.0s)
+  ✘  3 [desktop-chromium] › tests/e2e/lextract.spec.ts:844:3 › Lextract Strict Core Web Workflows › long-press highlights exact occurrence, excludes abbreviation ref-only, registers/unregisters/re-registers, and exports STRICT 2-column Anki TXT matching DB snapshot (25.6s)
+  ✘  4 [desktop-chromium] › tests/e2e/lextract.spec.ts:844:3 › Lextract Strict Core Web Workflows › long-press highlights exact occurrence, excludes abbreviation ref-only, registers/unregisters/re-registers, and exports STRICT 2-column Anki TXT matching DB snapshot (retry #1) (25.8s)
+  ✘  5 [desktop-chromium] › tests/e2e/lextract.spec.ts:940:3 › Lextract Strict Core Web Workflows › 3-tier display settings (Global -> Folder -> Doc -> Cancel -> Reset -> Move Folder) with computed CSS verification (772ms)
+  ✘  6 [desktop-chromium] › tests/e2e/lextract.spec.ts:940:3 › Lextract Strict Core Web Workflows › 3-tier display settings (Global -> Folder -> Doc -> Cancel -> Reset -> Move Folder) with computed CSS verification (retry #1) (765ms)
+  ✘  7 [desktop-chromium] › tests/e2e/lextract.spec.ts:1043:3 › Lextract Strict Core Web Workflows › reading position anchor stays valid across reload, font size, font family, line height, divider height, and viewport rotation (2.3s)
+  ✘  8 [desktop-chromium] › tests/e2e/lextract.spec.ts:1043:3 › Lextract Strict Core Web Workflows › reading position anchor stays valid across reload, font size, font family, line height, divider height, and viewport rotation (retry #1) (2.3s)
+  ✓  9 [desktop-chromium] › tests/e2e/lextract.spec.ts:1120:3 › Lextract Strict Core Web Workflows › synthetic MDict v2.0 (.mdx + .mdd): safe PNG/WAV decode, XSS/external/SVG/traversal blocked, Blob URL revoked, deleted cleanly (1.3s)
+  ✘  10 [desktop-chromium] › tests/e2e/lextract.spec.ts:1226:3 › Lextract Strict Core Web Workflows › full Backup/Restore ZIP: deep content/binary equality, ID-conflict merge reassignment, idempotency, and negative guards leaving DB unchanged (628ms)
+  ✘  11 [desktop-chromium] › tests/e2e/lextract.spec.ts:1226:3 › Lextract Strict Core Web Workflows › full Backup/Restore ZIP: deep content/binary equality, ID-conflict merge reassignment, idempotency, and negative guards leaving DB unchanged (retry #1) (767ms)
+  ✓  12 [desktop-chromium] › tests/e2e/lextract.spec.ts:1469:3 › Lextract Strict Core Web Workflows › multi-tab concurrency: simultaneous search, no duplicates, unregister sync, auto-register vs unregister race, and concurrent backup merge without lost updates (6.2s)
+  -  13 [desktop-chromium] › tests/e2e/lextract.spec.ts:1552:3 › Lextract Strict Core Web Workflows › mobile real touch ONLY (Pixel 7 emulation): tap, long-press, scroll, cancel, pointercancel, blank/punct, divider drag, dict scroll
+  ✘  14 [desktop-chromium] › tests/e2e/lextract.spec.ts:1640:3 › Lextract Strict Core Web Workflows › TRUE server-stopped offline E2E: preload -> close browser -> STOP HTTP server -> reopen offline -> word/idiom/variant/inflection, reg/unregister, settings, TXT, backup, overwrite & merge restore (17.0s)
+  ✘  15 [desktop-chromium] › tests/e2e/lextract.spec.ts:1640:3 › Lextract Strict Core Web Workflows › TRUE server-stopped offline E2E: preload -> close browser -> STOP HTTP server -> reopen offline -> word/idiom/variant/inflection, reg/unregister, settings, TXT, backup, overwrite & merge restore (retry #1) (15.9s)
+[Browser Perf] {
+  "environment": "chromium-desktop-ci (NOT physical mid-range smartphone)",
+  "startupMs": 518,
+  "coldLookup": {
+    "word": "morning",
+    "expectedHeadword": "morning",
+    "requestId": 1,
+    "isCold": true,
+    "totalMs": 1324.8,
+    "fireToSendMs": 0.5,
+    "ipcAndWorkerMs": 1278.7,
+    "workerExecMs": 1278.3,
+    "receiveToRenderMs": 45.6
+  },
+  "warmLookupSummary": {
+    "totalLongPressToRenderMs": {
+      "count": 28,
+      "min": 5.2,
+      "p50": 33.6,
+      "p95": 362.18,
+      "p99": 418.26,
+      "max": 430.3
+    },
+    "fireToWorkerSendMs": {
+      "count": 28,
+      "min": 0.1,
+      "p50": 0.15,
+      "p95": 0.2,
+      "p99": 0.2,
+      "max": 0.2
+    },
+    "workerIpcRoundTripMs": {
+      "count": 28,
+      "min": 0.9,
+      "p50": 10.55,
+      "p95": 355.28,
+      "p99": 397.26,
+      "max": 404.6
+    },
+    "workerExecMs": {
+      "count": 28,
+      "min": 0.2,
+      "p50": 9.7,
+      "p95": 355.01,
+      "p99": 397.03,
+      "max": 404.4
+    },
+    "receiveToReactRenderMs": {
+      "count": 28,
+      "min": 2.7,
+      "p50": 13.55,
+      "p95": 24.06,
+      "p99": 34.92,
+      "max": 38.4
+    },
+    "targetUnder100msP50": true,
+    "targetUnder100msP95": false
+  },
+  "scrollMetrics": {
+    "avgFrameMs": 15.56,
+    "p95FrameMs": 17.3,
+    "maxFrameMs": 17.3
+  },
+  "longTaskCount": 0,
+  "maxLongTaskMs": 0,
+  "jsHeapUsedMB": 31.57,
+  "jsHeapTotalMB": 61.04
+}
+  ✓  16 [desktop-chromium] › tests/e2e/perf.spec.ts:64:1 › production build browser performance: 5-stage long-press-to-render (p50/p95/p99), cold/warm, scroll & heap (23.5s)
+  ✓  17 [mobile-chromium] › tests/e2e/lextract.spec.ts:770:3 › Lextract Strict Core Web Workflows › subpath startup loads manifest, app-shell-manifest, meta.json v5, variants.json, and SW cleanly (827ms)
+  ✓  18 [mobile-chromium] › tests/e2e/lextract.spec.ts:810:3 › Lextract Strict Core Web Workflows › TXT import preserves exact title/whitespace/Unicode; manual search resolves v5 variants & reference-only hits (4.1s)
+  ✘  19 [mobile-chromium] › tests/e2e/lextract.spec.ts:844:3 › Lextract Strict Core Web Workflows › long-press highlights exact occurrence, excludes abbreviation ref-only, registers/unregisters/re-registers, and exports STRICT 2-column Anki TXT matching DB snapshot (25.8s)
+  ✘  20 [mobile-chromium] › tests/e2e/lextract.spec.ts:844:3 › Lextract Strict Core Web Workflows › long-press highlights exact occurrence, excludes abbreviation ref-only, registers/unregisters/re-registers, and exports STRICT 2-column Anki TXT matching DB snapshot (retry #1) (26.0s)
+  ✘  21 [mobile-chromium] › tests/e2e/lextract.spec.ts:940:3 › Lextract Strict Core Web Workflows › 3-tier display settings (Global -> Folder -> Doc -> Cancel -> Reset -> Move Folder) with computed CSS verification (814ms)
+  ✘  22 [mobile-chromium] › tests/e2e/lextract.spec.ts:940:3 › Lextract Strict Core Web Workflows › 3-tier display settings (Global -> Folder -> Doc -> Cancel -> Reset -> Move Folder) with computed CSS verification (retry #1) (816ms)
+  ✘  23 [mobile-chromium] › tests/e2e/lextract.spec.ts:1043:3 › Lextract Strict Core Web Workflows › reading position anchor stays valid across reload, font size, font family, line height, divider height, and viewport rotation (2.3s)
+  ✘  24 [mobile-chromium] › tests/e2e/lextract.spec.ts:1043:3 › Lextract Strict Core Web Workflows › reading position anchor stays valid across reload, font size, font family, line height, divider height, and viewport rotation (retry #1) (2.3s)
+  ✓  25 [mobile-chromium] › tests/e2e/lextract.spec.ts:1120:3 › Lextract Strict Core Web Workflows › synthetic MDict v2.0 (.mdx + .mdd): safe PNG/WAV decode, XSS/external/SVG/traversal blocked, Blob URL revoked, deleted cleanly (1.3s)
+  ✘  26 [mobile-chromium] › tests/e2e/lextract.spec.ts:1226:3 › Lextract Strict Core Web Workflows › full Backup/Restore ZIP: deep content/binary equality, ID-conflict merge reassignment, idempotency, and negative guards leaving DB unchanged (692ms)
+  ✘  27 [mobile-chromium] › tests/e2e/lextract.spec.ts:1226:3 › Lextract Strict Core Web Workflows › full Backup/Restore ZIP: deep content/binary equality, ID-conflict merge reassignment, idempotency, and negative guards leaving DB unchanged (retry #1) (815ms)
+  ✓  28 [mobile-chromium] › tests/e2e/lextract.spec.ts:1469:3 › Lextract Strict Core Web Workflows › multi-tab concurrency: simultaneous search, no duplicates, unregister sync, auto-register vs unregister race, and concurrent backup merge without lost updates (5.7s)
+  ✓  29 [mobile-chromium] › tests/e2e/lextract.spec.ts:1552:3 › Lextract Strict Core Web Workflows › mobile real touch ONLY (Pixel 7 emulation): tap, long-press, scroll, cancel, pointercancel, blank/punct, divider drag, dict scroll (8.3s)
+  ✘  30 [mobile-chromium] › tests/e2e/lextract.spec.ts:1640:3 › Lextract Strict Core Web Workflows › TRUE server-stopped offline E2E: preload -> close browser -> STOP HTTP server -> reopen offline -> word/idiom/variant/inflection, reg/unregister, settings, TXT, backup, overwrite & merge restore (15.9s)
+  ✘  31 [mobile-chromium] › tests/e2e/lextract.spec.ts:1640:3 › Lextract Strict Core Web Workflows › TRUE server-stopped offline E2E: preload -> close browser -> STOP HTTP server -> reopen offline -> word/idiom/variant/inflection, reg/unregister, settings, TXT, backup, overwrite & merge restore (retry #1) (16.1s)
+[Browser Perf] {
+  "environment": "chromium-desktop-ci (NOT physical mid-range smartphone)",
+  "startupMs": 518,
+  "coldLookup": {
+    "word": "morning",
+    "expectedHeadword": "morning",
+    "requestId": 1,
+    "isCold": true,
+    "totalMs": 1193.3,
+    "fireToSendMs": 0.2,
+    "ipcAndWorkerMs": 1189.1,
+    "workerExecMs": 1188.7,
+    "receiveToRenderMs": 4
+  },
+  "warmLookupSummary": {
+    "totalLongPressToRenderMs": {
+      "count": 28,
+      "min": 9.1,
+      "p50": 32.75,
+      "p95": 347.08,
+      "p99": 417.23,
+      "max": 436.8
+    },
+    "fireToWorkerSendMs": {
+      "count": 28,
+      "min": 0,
+      "p50": 0.1,
+      "p95": 0.2,
+      "p99": 0.2,
+      "max": 0.2
+    },
+    "workerIpcRoundTripMs": {
+      "count": 28,
+      "min": 1,
+      "p50": 11.05,
+      "p95": 340.86,
+      "p99": 397.7,
+      "max": 412.5
+    },
+    "workerExecMs": {
+      "count": 28,
+      "min": 0.2,
+      "p50": 10.5,
+      "p95": 340.56,
+      "p99": 397.33,
+      "max": 412.1
+    },
+    "receiveToReactRenderMs": {
+      "count": 28,
+      "min": 3.4,
+      "p50": 13.7,
+      "p95": 28.24,
+      "p99": 44.17,
+      "max": 49.6
+    },
+    "targetUnder100msP50": true,
+    "targetUnder100msP95": false
+  },
+  "scrollMetrics": {
+    "avgFrameMs": 16.06,
+    "p95FrameMs": 17.3,
+    "maxFrameMs": 17.3
+  },
+  "longTaskCount": 0,
+  "maxLongTaskMs": 0,
+  "jsHeapUsedMB": 18.41,
+  "jsHeapTotalMB": 51.02
+}
+  ✓  32 [mobile-chromium] › tests/e2e/perf.spec.ts:64:1 › production build browser performance: 5-stage long-press-to-render (p50/p95/p99), cold/warm, scroll & heap (23.2s)
+
+
+  1) [desktop-chromium] › tests/e2e/lextract.spec.ts:844:3 › Lextract Strict Core Web Workflows › long-press highlights exact occurrence, excludes abbreviation ref-only, registers/unregisters/re-registers, and exports STRICT 2-column Anki TXT matching DB snapshot 
+
+    Error: Timed out 20000ms waiting for expect(locator).toBeVisible()
+
+    Locator: locator('[data-testid="dict-entry-card"][data-headword="John"]').getByText('登録済み')
+    Expected: visible
+    Received: <element(s) not found>
+    Call log:
+      - expect.toBeVisible with timeout 20000ms
+      - waiting for locator('[data-testid="dict-entry-card"][data-headword="John"]').getByText('登録済み')
+
+
+      865 |     // Long-press "John's" in context — legitimate headword "John" auto-registers; cambridge/oxford must NOT appear
+      866 |     await triggerLongPressOnWord(page, "John's", 0, 700);
+    > 867 |     await expect(page.locator('[data-testid="dict-entry-card"][data-headword="John"]').getByText('登録済み')).toBeVisible({ timeout: 20_000 });
+          |                                                                                                           ^
+      868 |     await expect(page.locator('[data-testid="dict-entry-card"][data-headword="cambridge"]')).toHaveCount(0);
+      869 |     await expect(page.locator('[data-testid="dict-entry-card"][data-headword="oxford"]')).toHaveCount(0);
+      870 |
+        at /home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:867:107
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-85afe-ki-TXT-matching-DB-snapshot-desktop-chromium/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-85afe-ki-TXT-matching-DB-snapshot-desktop-chromium/video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-85afe-ki-TXT-matching-DB-snapshot-desktop-chromium/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/lextract-Lextract-Strict-C-85afe-ki-TXT-matching-DB-snapshot-desktop-chromium/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: Timed out 20000ms waiting for expect(locator).toBeVisible()
+
+    Locator: locator('[data-testid="dict-entry-card"][data-headword="John"]').getByText('登録済み')
+    Expected: visible
+    Received: <element(s) not found>
+    Call log:
+      - expect.toBeVisible with timeout 20000ms
+      - waiting for locator('[data-testid="dict-entry-card"][data-headword="John"]').getByText('登録済み')
+
+
+      865 |     // Long-press "John's" in context — legitimate headword "John" auto-registers; cambridge/oxford must NOT appear
+      866 |     await triggerLongPressOnWord(page, "John's", 0, 700);
+    > 867 |     await expect(page.locator('[data-testid="dict-entry-card"][data-headword="John"]').getByText('登録済み')).toBeVisible({ timeout: 20_000 });
+          |                                                                                                           ^
+      868 |     await expect(page.locator('[data-testid="dict-entry-card"][data-headword="cambridge"]')).toHaveCount(0);
+      869 |     await expect(page.locator('[data-testid="dict-entry-card"][data-headword="oxford"]')).toHaveCount(0);
+      870 |
+        at /home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:867:107
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-85afe-ki-TXT-matching-DB-snapshot-desktop-chromium-retry1/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-85afe-ki-TXT-matching-DB-snapshot-desktop-chromium-retry1/video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-85afe-ki-TXT-matching-DB-snapshot-desktop-chromium-retry1/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/lextract-Lextract-Strict-C-85afe-ki-TXT-matching-DB-snapshot-desktop-chromium-retry1/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  2) [desktop-chromium] › tests/e2e/lextract.spec.ts:940:3 › Lextract Strict Core Web Workflows › 3-tier display settings (Global -> Folder -> Doc -> Cancel -> Reset -> Move Folder) with computed CSS verification 
+
+    Error: locator.click: Error: strict mode violation: getByRole('button', { name: '保存' }) resolved to 2 elements:
+        1) <button type="button" class="rounded bg-[#1F2A44] px-3.5 py-1.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-[#3A518C]">保存</button> aka getByRole('button', { name: '保存', exact: true })
+        2) <button type="button" class="rounded bg-[#1F2A44] px-3 py-1 text-[11px] font-medium text-white dark:bg-[#3A518C]">一括保存</button> aka getByRole('button', { name: '一括保存' })
+
+    Call log:
+      - waiting for getByRole('button', { name: '保存' })
+
+
+      944 |     await page.locator('button[title="フォルダ作成"]').click();
+      945 |     await page.getByPlaceholder('フォルダ名', { exact: true }).fill('FolderA');
+    > 946 |     await page.getByRole('button', { name: '保存' }).click();
+          |                                                    ^
+      947 |     await expect(page.getByText('FolderA', { exact: true })).toBeVisible();
+      948 |
+      949 |     await page.locator('button[title="フォルダ作成"]').click();
+        at /home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:946:52
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-d82b8-h-computed-CSS-verification-desktop-chromium/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-d82b8-h-computed-CSS-verification-desktop-chromium/video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-d82b8-h-computed-CSS-verification-desktop-chromium/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/lextract-Lextract-Strict-C-d82b8-h-computed-CSS-verification-desktop-chromium/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: locator.click: Error: strict mode violation: getByRole('button', { name: '保存' }) resolved to 2 elements:
+        1) <button type="button" class="rounded bg-[#1F2A44] px-3.5 py-1.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-[#3A518C]">保存</button> aka getByRole('button', { name: '保存', exact: true })
+        2) <button type="button" class="rounded bg-[#1F2A44] px-3 py-1 text-[11px] font-medium text-white dark:bg-[#3A518C]">一括保存</button> aka getByRole('button', { name: '一括保存' })
+
+    Call log:
+      - waiting for getByRole('button', { name: '保存' })
+
+
+      944 |     await page.locator('button[title="フォルダ作成"]').click();
+      945 |     await page.getByPlaceholder('フォルダ名', { exact: true }).fill('FolderA');
+    > 946 |     await page.getByRole('button', { name: '保存' }).click();
+          |                                                    ^
+      947 |     await expect(page.getByText('FolderA', { exact: true })).toBeVisible();
+      948 |
+      949 |     await page.locator('button[title="フォルダ作成"]').click();
+        at /home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:946:52
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-d82b8-h-computed-CSS-verification-desktop-chromium-retry1/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-d82b8-h-computed-CSS-verification-desktop-chromium-retry1/video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-d82b8-h-computed-CSS-verification-desktop-chromium-retry1/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/lextract-Lextract-Strict-C-d82b8-h-computed-CSS-verification-desktop-chromium-retry1/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  3) [desktop-chromium] › tests/e2e/lextract.spec.ts:1043:3 › Lextract Strict Core Web Workflows › reading position anchor stays valid across reload, font size, font family, line height, divider height, and viewport rotation 
+
+    Error: expect(received).toBeLessThan(expected)
+
+    Expected: < 350
+    Received:   2320
+
+      1099 |     await page.waitForTimeout(350);
+      1100 |     const afterTypography = await measureVisibleTopOffset(page);
+    > 1101 |     expect(Math.abs(afterTypography - Number(posRec!.charOffset))).toBeLessThan(350);
+           |                                                                    ^
+      1102 |
+      1103 |     // Drag divider to change reader pane height
+      1104 |     const divBox = (await page.getByTestId('reader-divider').boundingBox())!;
+        at /home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:1101:68
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-3c626-eight-and-viewport-rotation-desktop-chromium/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-3c626-eight-and-viewport-rotation-desktop-chromium/video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-3c626-eight-and-viewport-rotation-desktop-chromium/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/lextract-Lextract-Strict-C-3c626-eight-and-viewport-rotation-desktop-chromium/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBeLessThan(expected)
+
+    Expected: < 350
+    Received:   2320
+
+      1099 |     await page.waitForTimeout(350);
+      1100 |     const afterTypography = await measureVisibleTopOffset(page);
+    > 1101 |     expect(Math.abs(afterTypography - Number(posRec!.charOffset))).toBeLessThan(350);
+           |                                                                    ^
+      1102 |
+      1103 |     // Drag divider to change reader pane height
+      1104 |     const divBox = (await page.getByTestId('reader-divider').boundingBox())!;
+        at /home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:1101:68
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-3c626-eight-and-viewport-rotation-desktop-chromium-retry1/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-3c626-eight-and-viewport-rotation-desktop-chromium-retry1/video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-3c626-eight-and-viewport-rotation-desktop-chromium-retry1/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/lextract-Lextract-Strict-C-3c626-eight-and-viewport-rotation-desktop-chromium-retry1/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  4) [desktop-chromium] › tests/e2e/lextract.spec.ts:1226:3 › Lextract Strict Core Web Workflows › full Backup/Restore ZIP: deep content/binary equality, ID-conflict merge reassignment, idempotency, and negative guards leaving DB unchanged 
+
+    Error: locator.click: Error: strict mode violation: getByRole('button', { name: '保存' }) resolved to 2 elements:
+        1) <button type="button" class="rounded bg-[#1F2A44] px-3.5 py-1.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-[#3A518C]">保存</button> aka getByRole('button', { name: '保存', exact: true })
+        2) <button type="button" class="rounded bg-[#1F2A44] px-3 py-1 text-[11px] font-medium text-white dark:bg-[#3A518C]">一括保存</button> aka getByRole('button', { name: '一括保存' })
+
+    Call log:
+      - waiting for getByRole('button', { name: '保存' })
+
+
+      1230 |     await page.locator('button[title="フォルダ作成"]').click();
+      1231 |     await page.getByPlaceholder('フォルダ名', { exact: true }).fill('ParentFolder');
+    > 1232 |     await page.getByRole('button', { name: '保存' }).click();
+           |                                                    ^
+      1233 |     await page.getByText('ParentFolder', { exact: true }).click();
+      1234 |     await page.locator('button[title="このフォルダの表示設定"]').click();
+      1235 |     await page.getByLabel('英文の行間').fill('1.9');
+        at /home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:1232:52
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-afd6c-guards-leaving-DB-unchanged-desktop-chromium/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-afd6c-guards-leaving-DB-unchanged-desktop-chromium/video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-afd6c-guards-leaving-DB-unchanged-desktop-chromium/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/lextract-Lextract-Strict-C-afd6c-guards-leaving-DB-unchanged-desktop-chromium/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: locator.click: Error: strict mode violation: getByRole('button', { name: '保存' }) resolved to 2 elements:
+        1) <button type="button" class="rounded bg-[#1F2A44] px-3.5 py-1.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-[#3A518C]">保存</button> aka getByRole('button', { name: '保存', exact: true })
+        2) <button type="button" class="rounded bg-[#1F2A44] px-3 py-1 text-[11px] font-medium text-white dark:bg-[#3A518C]">一括保存</button> aka getByRole('button', { name: '一括保存' })
+
+    Call log:
+      - waiting for getByRole('button', { name: '保存' })
+
+
+      1230 |     await page.locator('button[title="フォルダ作成"]').click();
+      1231 |     await page.getByPlaceholder('フォルダ名', { exact: true }).fill('ParentFolder');
+    > 1232 |     await page.getByRole('button', { name: '保存' }).click();
+           |                                                    ^
+      1233 |     await page.getByText('ParentFolder', { exact: true }).click();
+      1234 |     await page.locator('button[title="このフォルダの表示設定"]').click();
+      1235 |     await page.getByLabel('英文の行間').fill('1.9');
+        at /home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:1232:52
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-afd6c-guards-leaving-DB-unchanged-desktop-chromium-retry1/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-afd6c-guards-leaving-DB-unchanged-desktop-chromium-retry1/video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-afd6c-guards-leaving-DB-unchanged-desktop-chromium-retry1/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/lextract-Lextract-Strict-C-afd6c-guards-leaving-DB-unchanged-desktop-chromium-retry1/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  5) [desktop-chromium] › tests/e2e/lextract.spec.ts:1640:3 › Lextract Strict Core Web Workflows › TRUE server-stopped offline E2E: preload -> close browser -> STOP HTTP server -> reopen offline -> word/idiom/variant/inflection, reg/unregister, settings, TXT, backup, overwrite & merge restore 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 8
+
+    - Array []
+    + Array [
+    +   Object {
+    +     "charOffset": 0,
+    +     "documentId": "6650b138-0bd5-415c-8e94-f9367301d260",
+    +     "splitRatio": 0.56,
+    +     "updatedAt": 1798523618461,
+    +   },
+    + ]
+
+      539 |   expect(actual.folders).toEqual(expected.folders);
+      540 |   expect(actual.documents).toEqual(expected.documents);
+    > 541 |   expect(actual.readingPositions).toEqual(expected.readingPositions);
+          |                                   ^
+      542 |   expect(actual.displayOverrides).toEqual(expected.displayOverrides);
+      543 |   expect(actual.registeredEntries).toEqual(expected.registeredEntries);
+      544 |   expect(actual.externalDicts).toEqual(expected.externalDicts);
+        at assertAllSnapshotsEqual (/home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:541:35)
+        at /home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:1763:7
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-e240c-kup-overwrite-merge-restore-desktop-chromium/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-e240c-kup-overwrite-merge-restore-desktop-chromium/test-failed-2.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-e240c-kup-overwrite-merge-restore-desktop-chromium/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/lextract-Lextract-Strict-C-e240c-kup-overwrite-merge-restore-desktop-chromium/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 8
+
+    - Array []
+    + Array [
+    +   Object {
+    +     "charOffset": 0,
+    +     "documentId": "f7e07f52-2d52-4998-a7c3-f66f9bcbedaf",
+    +     "splitRatio": 0.56,
+    +     "updatedAt": 1798523636095,
+    +   },
+    + ]
+
+      539 |   expect(actual.folders).toEqual(expected.folders);
+      540 |   expect(actual.documents).toEqual(expected.documents);
+    > 541 |   expect(actual.readingPositions).toEqual(expected.readingPositions);
+          |                                   ^
+      542 |   expect(actual.displayOverrides).toEqual(expected.displayOverrides);
+      543 |   expect(actual.registeredEntries).toEqual(expected.registeredEntries);
+      544 |   expect(actual.externalDicts).toEqual(expected.externalDicts);
+        at assertAllSnapshotsEqual (/home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:541:35)
+        at /home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:1763:7
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-e240c-kup-overwrite-merge-restore-desktop-chromium-retry1/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-e240c-kup-overwrite-merge-restore-desktop-chromium-retry1/test-failed-2.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-e240c-kup-overwrite-merge-restore-desktop-chromium-retry1/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/lextract-Lextract-Strict-C-e240c-kup-overwrite-merge-restore-desktop-chromium-retry1/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  6) [mobile-chromium] › tests/e2e/lextract.spec.ts:844:3 › Lextract Strict Core Web Workflows › long-press highlights exact occurrence, excludes abbreviation ref-only, registers/unregisters/re-registers, and exports STRICT 2-column Anki TXT matching DB snapshot 
+
+    Error: Timed out 20000ms waiting for expect(locator).toBeVisible()
+
+    Locator: locator('[data-testid="dict-entry-card"][data-headword="John"]').getByText('登録済み')
+    Expected: visible
+    Received: <element(s) not found>
+    Call log:
+      - expect.toBeVisible with timeout 20000ms
+      - waiting for locator('[data-testid="dict-entry-card"][data-headword="John"]').getByText('登録済み')
+
+
+      865 |     // Long-press "John's" in context — legitimate headword "John" auto-registers; cambridge/oxford must NOT appear
+      866 |     await triggerLongPressOnWord(page, "John's", 0, 700);
+    > 867 |     await expect(page.locator('[data-testid="dict-entry-card"][data-headword="John"]').getByText('登録済み')).toBeVisible({ timeout: 20_000 });
+          |                                                                                                           ^
+      868 |     await expect(page.locator('[data-testid="dict-entry-card"][data-headword="cambridge"]')).toHaveCount(0);
+      869 |     await expect(page.locator('[data-testid="dict-entry-card"][data-headword="oxford"]')).toHaveCount(0);
+      870 |
+        at /home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:867:107
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-85afe-ki-TXT-matching-DB-snapshot-mobile-chromium/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-85afe-ki-TXT-matching-DB-snapshot-mobile-chromium/video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-85afe-ki-TXT-matching-DB-snapshot-mobile-chromium/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/lextract-Lextract-Strict-C-85afe-ki-TXT-matching-DB-snapshot-mobile-chromium/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: Timed out 20000ms waiting for expect(locator).toBeVisible()
+
+    Locator: locator('[data-testid="dict-entry-card"][data-headword="John"]').getByText('登録済み')
+    Expected: visible
+    Received: <element(s) not found>
+    Call log:
+      - expect.toBeVisible with timeout 20000ms
+      - waiting for locator('[data-testid="dict-entry-card"][data-headword="John"]').getByText('登録済み')
+
+
+      865 |     // Long-press "John's" in context — legitimate headword "John" auto-registers; cambridge/oxford must NOT appear
+      866 |     await triggerLongPressOnWord(page, "John's", 0, 700);
+    > 867 |     await expect(page.locator('[data-testid="dict-entry-card"][data-headword="John"]').getByText('登録済み')).toBeVisible({ timeout: 20_000 });
+          |                                                                                                           ^
+      868 |     await expect(page.locator('[data-testid="dict-entry-card"][data-headword="cambridge"]')).toHaveCount(0);
+      869 |     await expect(page.locator('[data-testid="dict-entry-card"][data-headword="oxford"]')).toHaveCount(0);
+      870 |
+        at /home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:867:107
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-85afe-ki-TXT-matching-DB-snapshot-mobile-chromium-retry1/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-85afe-ki-TXT-matching-DB-snapshot-mobile-chromium-retry1/video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-85afe-ki-TXT-matching-DB-snapshot-mobile-chromium-retry1/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/lextract-Lextract-Strict-C-85afe-ki-TXT-matching-DB-snapshot-mobile-chromium-retry1/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  7) [mobile-chromium] › tests/e2e/lextract.spec.ts:940:3 › Lextract Strict Core Web Workflows › 3-tier display settings (Global -> Folder -> Doc -> Cancel -> Reset -> Move Folder) with computed CSS verification 
+
+    Error: locator.click: Error: strict mode violation: getByRole('button', { name: '保存' }) resolved to 2 elements:
+        1) <button type="button" class="rounded bg-[#1F2A44] px-3.5 py-1.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-[#3A518C]">保存</button> aka getByRole('button', { name: '保存', exact: true })
+        2) <button type="button" class="rounded bg-[#1F2A44] px-3 py-1 text-[11px] font-medium text-white dark:bg-[#3A518C]">一括保存</button> aka getByRole('button', { name: '一括保存' })
+
+    Call log:
+      - waiting for getByRole('button', { name: '保存' })
+
+
+      944 |     await page.locator('button[title="フォルダ作成"]').click();
+      945 |     await page.getByPlaceholder('フォルダ名', { exact: true }).fill('FolderA');
+    > 946 |     await page.getByRole('button', { name: '保存' }).click();
+          |                                                    ^
+      947 |     await expect(page.getByText('FolderA', { exact: true })).toBeVisible();
+      948 |
+      949 |     await page.locator('button[title="フォルダ作成"]').click();
+        at /home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:946:52
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-d82b8-h-computed-CSS-verification-mobile-chromium/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-d82b8-h-computed-CSS-verification-mobile-chromium/video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-d82b8-h-computed-CSS-verification-mobile-chromium/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/lextract-Lextract-Strict-C-d82b8-h-computed-CSS-verification-mobile-chromium/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: locator.click: Error: strict mode violation: getByRole('button', { name: '保存' }) resolved to 2 elements:
+        1) <button type="button" class="rounded bg-[#1F2A44] px-3.5 py-1.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-[#3A518C]">保存</button> aka getByRole('button', { name: '保存', exact: true })
+        2) <button type="button" class="rounded bg-[#1F2A44] px-3 py-1 text-[11px] font-medium text-white dark:bg-[#3A518C]">一括保存</button> aka getByRole('button', { name: '一括保存' })
+
+    Call log:
+      - waiting for getByRole('button', { name: '保存' })
+
+
+      944 |     await page.locator('button[title="フォルダ作成"]').click();
+      945 |     await page.getByPlaceholder('フォルダ名', { exact: true }).fill('FolderA');
+    > 946 |     await page.getByRole('button', { name: '保存' }).click();
+          |                                                    ^
+      947 |     await expect(page.getByText('FolderA', { exact: true })).toBeVisible();
+      948 |
+      949 |     await page.locator('button[title="フォルダ作成"]').click();
+        at /home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:946:52
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-d82b8-h-computed-CSS-verification-mobile-chromium-retry1/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-d82b8-h-computed-CSS-verification-mobile-chromium-retry1/video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-d82b8-h-computed-CSS-verification-mobile-chromium-retry1/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/lextract-Lextract-Strict-C-d82b8-h-computed-CSS-verification-mobile-chromium-retry1/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  8) [mobile-chromium] › tests/e2e/lextract.spec.ts:1043:3 › Lextract Strict Core Web Workflows › reading position anchor stays valid across reload, font size, font family, line height, divider height, and viewport rotation 
+
+    Error: expect(received).toBeLessThan(expected)
+
+    Expected: < 350
+    Received:   2358
+
+      1099 |     await page.waitForTimeout(350);
+      1100 |     const afterTypography = await measureVisibleTopOffset(page);
+    > 1101 |     expect(Math.abs(afterTypography - Number(posRec!.charOffset))).toBeLessThan(350);
+           |                                                                    ^
+      1102 |
+      1103 |     // Drag divider to change reader pane height
+      1104 |     const divBox = (await page.getByTestId('reader-divider').boundingBox())!;
+        at /home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:1101:68
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-3c626-eight-and-viewport-rotation-mobile-chromium/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-3c626-eight-and-viewport-rotation-mobile-chromium/video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-3c626-eight-and-viewport-rotation-mobile-chromium/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/lextract-Lextract-Strict-C-3c626-eight-and-viewport-rotation-mobile-chromium/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBeLessThan(expected)
+
+    Expected: < 350
+    Received:   2358
+
+      1099 |     await page.waitForTimeout(350);
+      1100 |     const afterTypography = await measureVisibleTopOffset(page);
+    > 1101 |     expect(Math.abs(afterTypography - Number(posRec!.charOffset))).toBeLessThan(350);
+           |                                                                    ^
+      1102 |
+      1103 |     // Drag divider to change reader pane height
+      1104 |     const divBox = (await page.getByTestId('reader-divider').boundingBox())!;
+        at /home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:1101:68
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-3c626-eight-and-viewport-rotation-mobile-chromium-retry1/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-3c626-eight-and-viewport-rotation-mobile-chromium-retry1/video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-3c626-eight-and-viewport-rotation-mobile-chromium-retry1/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/lextract-Lextract-Strict-C-3c626-eight-and-viewport-rotation-mobile-chromium-retry1/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  9) [mobile-chromium] › tests/e2e/lextract.spec.ts:1226:3 › Lextract Strict Core Web Workflows › full Backup/Restore ZIP: deep content/binary equality, ID-conflict merge reassignment, idempotency, and negative guards leaving DB unchanged 
+
+    Error: locator.click: Error: strict mode violation: getByRole('button', { name: '保存' }) resolved to 2 elements:
+        1) <button type="button" class="rounded bg-[#1F2A44] px-3.5 py-1.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-[#3A518C]">保存</button> aka getByRole('button', { name: '保存', exact: true })
+        2) <button type="button" class="rounded bg-[#1F2A44] px-3 py-1 text-[11px] font-medium text-white dark:bg-[#3A518C]">一括保存</button> aka getByRole('button', { name: '一括保存' })
+
+    Call log:
+      - waiting for getByRole('button', { name: '保存' })
+
+
+      1230 |     await page.locator('button[title="フォルダ作成"]').click();
+      1231 |     await page.getByPlaceholder('フォルダ名', { exact: true }).fill('ParentFolder');
+    > 1232 |     await page.getByRole('button', { name: '保存' }).click();
+           |                                                    ^
+      1233 |     await page.getByText('ParentFolder', { exact: true }).click();
+      1234 |     await page.locator('button[title="このフォルダの表示設定"]').click();
+      1235 |     await page.getByLabel('英文の行間').fill('1.9');
+        at /home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:1232:52
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-afd6c-guards-leaving-DB-unchanged-mobile-chromium/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-afd6c-guards-leaving-DB-unchanged-mobile-chromium/video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-afd6c-guards-leaving-DB-unchanged-mobile-chromium/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/lextract-Lextract-Strict-C-afd6c-guards-leaving-DB-unchanged-mobile-chromium/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: locator.click: Error: strict mode violation: getByRole('button', { name: '保存' }) resolved to 2 elements:
+        1) <button type="button" class="rounded bg-[#1F2A44] px-3.5 py-1.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-[#3A518C]">保存</button> aka getByRole('button', { name: '保存', exact: true })
+        2) <button type="button" class="rounded bg-[#1F2A44] px-3 py-1 text-[11px] font-medium text-white dark:bg-[#3A518C]">一括保存</button> aka getByRole('button', { name: '一括保存' })
+
+    Call log:
+      - waiting for getByRole('button', { name: '保存' })
+
+
+      1230 |     await page.locator('button[title="フォルダ作成"]').click();
+      1231 |     await page.getByPlaceholder('フォルダ名', { exact: true }).fill('ParentFolder');
+    > 1232 |     await page.getByRole('button', { name: '保存' }).click();
+           |                                                    ^
+      1233 |     await page.getByText('ParentFolder', { exact: true }).click();
+      1234 |     await page.locator('button[title="このフォルダの表示設定"]').click();
+      1235 |     await page.getByLabel('英文の行間').fill('1.9');
+        at /home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:1232:52
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-afd6c-guards-leaving-DB-unchanged-mobile-chromium-retry1/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-afd6c-guards-leaving-DB-unchanged-mobile-chromium-retry1/video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-afd6c-guards-leaving-DB-unchanged-mobile-chromium-retry1/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/lextract-Lextract-Strict-C-afd6c-guards-leaving-DB-unchanged-mobile-chromium-retry1/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  10) [mobile-chromium] › tests/e2e/lextract.spec.ts:1640:3 › Lextract Strict Core Web Workflows › TRUE server-stopped offline E2E: preload -> close browser -> STOP HTTP server -> reopen offline -> word/idiom/variant/inflection, reg/unregister, settings, TXT, backup, overwrite & merge restore 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 8
+
+    - Array []
+    + Array [
+    +   Object {
+    +     "charOffset": 0,
+    +     "documentId": "05ea942d-0cff-45d5-9328-d341e977fe9b",
+    +     "splitRatio": 0.56,
+    +     "updatedAt": 1798523763189,
+    +   },
+    + ]
+
+      539 |   expect(actual.folders).toEqual(expected.folders);
+      540 |   expect(actual.documents).toEqual(expected.documents);
+    > 541 |   expect(actual.readingPositions).toEqual(expected.readingPositions);
+          |                                   ^
+      542 |   expect(actual.displayOverrides).toEqual(expected.displayOverrides);
+      543 |   expect(actual.registeredEntries).toEqual(expected.registeredEntries);
+      544 |   expect(actual.externalDicts).toEqual(expected.externalDicts);
+        at assertAllSnapshotsEqual (/home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:541:35)
+        at /home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:1763:7
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-e240c-kup-overwrite-merge-restore-mobile-chromium/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-e240c-kup-overwrite-merge-restore-mobile-chromium/test-failed-2.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-e240c-kup-overwrite-merge-restore-mobile-chromium/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/lextract-Lextract-Strict-C-e240c-kup-overwrite-merge-restore-mobile-chromium/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 8
+
+    - Array []
+    + Array [
+    +   Object {
+    +     "charOffset": 0,
+    +     "documentId": "b1784924-ec65-4939-a8e7-2adcfa1d5ba7",
+    +     "splitRatio": 0.56,
+    +     "updatedAt": 1798523781139,
+    +   },
+    + ]
+
+      539 |   expect(actual.folders).toEqual(expected.folders);
+      540 |   expect(actual.documents).toEqual(expected.documents);
+    > 541 |   expect(actual.readingPositions).toEqual(expected.readingPositions);
+          |                                   ^
+      542 |   expect(actual.displayOverrides).toEqual(expected.displayOverrides);
+      543 |   expect(actual.registeredEntries).toEqual(expected.registeredEntries);
+      544 |   expect(actual.externalDicts).toEqual(expected.externalDicts);
+        at assertAllSnapshotsEqual (/home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:541:35)
+        at /home/runner/work/Lectract/Lectract/tests/e2e/lextract.spec.ts:1763:7
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-e240c-kup-overwrite-merge-restore-mobile-chromium-retry1/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-e240c-kup-overwrite-merge-restore-mobile-chromium-retry1/test-failed-2.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/lextract-Lextract-Strict-C-e240c-kup-overwrite-merge-restore-mobile-chromium-retry1/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/lextract-Lextract-Strict-C-e240c-kup-overwrite-merge-restore-mobile-chromium-retry1/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  10 failed
+    [desktop-chromium] › tests/e2e/lextract.spec.ts:844:3 › Lextract Strict Core Web Workflows › long-press highlights exact occurrence, excludes abbreviation ref-only, registers/unregisters/re-registers, and exports STRICT 2-column Anki TXT matching DB snapshot 
+    [desktop-chromium] › tests/e2e/lextract.spec.ts:940:3 › Lextract Strict Core Web Workflows › 3-tier display settings (Global -> Folder -> Doc -> Cancel -> Reset -> Move Folder) with computed CSS verification 
+    [desktop-chromium] › tests/e2e/lextract.spec.ts:1043:3 › Lextract Strict Core Web Workflows › reading position anchor stays valid across reload, font size, font family, line height, divider height, and viewport rotation 
+    [desktop-chromium] › tests/e2e/lextract.spec.ts:1226:3 › Lextract Strict Core Web Workflows › full Backup/Restore ZIP: deep content/binary equality, ID-conflict merge reassignment, idempotency, and negative guards leaving DB unchanged 
+    [desktop-chromium] › tests/e2e/lextract.spec.ts:1640:3 › Lextract Strict Core Web Workflows › TRUE server-stopped offline E2E: preload -> close browser -> STOP HTTP server -> reopen offline -> word/idiom/variant/inflection, reg/unregister, settings, TXT, backup, overwrite & merge restore 
+    [mobile-chromium] › tests/e2e/lextract.spec.ts:844:3 › Lextract Strict Core Web Workflows › long-press highlights exact occurrence, excludes abbreviation ref-only, registers/unregisters/re-registers, and exports STRICT 2-column Anki TXT matching DB snapshot 
+    [mobile-chromium] › tests/e2e/lextract.spec.ts:940:3 › Lextract Strict Core Web Workflows › 3-tier display settings (Global -> Folder -> Doc -> Cancel -> Reset -> Move Folder) with computed CSS verification 
+    [mobile-chromium] › tests/e2e/lextract.spec.ts:1043:3 › Lextract Strict Core Web Workflows › reading position anchor stays valid across reload, font size, font family, line height, divider height, and viewport rotation 
+    [mobile-chromium] › tests/e2e/lextract.spec.ts:1226:3 › Lextract Strict Core Web Workflows › full Backup/Restore ZIP: deep content/binary equality, ID-conflict merge reassignment, idempotency, and negative guards leaving DB unchanged 
+    [mobile-chromium] › tests/e2e/lextract.spec.ts:1640:3 › Lextract Strict Core Web Workflows › TRUE server-stopped offline E2E: preload -> close browser -> STOP HTTP server -> reopen offline -> word/idiom/variant/inflection, reg/unregister, settings, TXT, backup, overwrite & merge restore 
+  1 skipped
+  11 passed (4.7m)
+Error: Process completed with exit code 1.

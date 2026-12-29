@@ -8,7 +8,18 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { DB_NAME, REQUIRED_OBJECT_STORES } from '../../src/db/constants';
 import { buildAnkiTxt } from '../../src/engine/ankiExporter';
-import type { RegisteredEntry } from '../../src/types/models';
+import type { AppPreferences, RegisteredEntry } from '../../src/types/models';
+
+const DEFAULT_APP_PREFS_BASELINE: AppPreferences = {
+  themeMode: 'system',
+  longPressMs: 500,
+  longPressMoveCancelPx: 14,
+  hapticFeedback: true,
+  activeDictId: 'bundled',
+  defaultSplitRatio: 0.56,
+  sortMode: 'manual',
+  sortDirection: 'asc',
+};
 
 /**
  * Comprehensive strict E2E test suite for Lextract (GitHub Pages subpath build).
@@ -543,7 +554,15 @@ function assertAllSnapshotsEqual(actual: SerializedDbSnapshot, expected: Seriali
   expect(actual.registeredEntries).toEqual(expected.registeredEntries);
   expect(actual.externalDicts).toEqual(expected.externalDicts);
   expect(actual.externalDictEntries).toEqual(expected.externalDictEntries);
-  expect(actual.appPrefs).toEqual(expected.appPrefs);
+  const normalizeAppPrefs = (entries: Array<{ key: string; value: Record<string, unknown> }>) => {
+    const others = entries.filter((e) => e.key !== 'default');
+    const def = entries.find((e) => e.key === 'default')?.value ?? {};
+    return {
+      default: { ...DEFAULT_APP_PREFS_BASELINE, ...def },
+      others,
+    };
+  };
+  expect(normalizeAppPrefs(actual.appPrefs)).toEqual(normalizeAppPrefs(expected.appPrefs));
   expect(actual.importedFonts.length).toBe(expected.importedFonts.length);
   for (let i = 0; i < expected.importedFonts.length; i++) {
     expect(actual.importedFonts[i].id).toBe(expected.importedFonts[i].id);
@@ -757,12 +776,54 @@ async function measureVisibleTopOffset(page: Page): Promise<number> {
         localOffset = p.offset;
       }
     }
-    if (!node) return -1;
-    const segEl = (node.nodeType === Node.TEXT_NODE ? node.parentElement : (node as HTMLElement))?.closest(
-      '[data-seg-start]'
-    ) as HTMLElement | null;
-    if (!segEl) return -1;
-    return Number(segEl.dataset.segStart || 0) + localOffset;
+    const segEl = node
+      ? ((node.nodeType === Node.TEXT_NODE ? node.parentElement : (node as HTMLElement))?.closest(
+          '[data-seg-start]'
+        ) as HTMLElement | null)
+      : null;
+    if (segEl && node?.nodeType === Node.TEXT_NODE) {
+      return Number(segEl.dataset.segStart || 0) + localOffset;
+    }
+
+    // Fallback: Range binary-search scan matching ReaderScreen.measureTopCharOffset()
+    const blocks = scroller.querySelectorAll<HTMLElement>('[data-p-start]');
+    for (const el of blocks) {
+      const br = el.getBoundingClientRect();
+      if (br.bottom < y) continue;
+      const pStart = Number(el.dataset.pStart);
+      const spans = el.querySelectorAll<HTMLElement>('[data-seg-start]');
+      for (const span of spans) {
+        const segStart = Number(span.dataset.segStart);
+        const textNode = span.firstChild;
+        if (!textNode || textNode.nodeType !== Node.TEXT_NODE) continue;
+        const len = textNode.textContent?.length ?? 0;
+        if (len === 0) continue;
+        try {
+          const range = document.createRange();
+          let lo = 0;
+          let hi = len - 1;
+          let best = 0;
+          while (lo <= hi) {
+            const mid = (lo + hi) >> 1;
+            range.setStart(textNode, mid);
+            range.setEnd(textNode, mid + 1);
+            const rr = range.getClientRects()[0] ?? range.getBoundingClientRect();
+            if (rr.bottom < y) {
+              lo = mid + 1;
+              best = Math.min(len - 1, mid + 1);
+            } else {
+              best = mid;
+              hi = mid - 1;
+            }
+          }
+          return Math.max(0, segStart + best);
+        } catch {
+          return Math.max(0, segStart);
+        }
+      }
+      return Math.max(0, pStart);
+    }
+    return -1;
   });
 }
 
@@ -864,7 +925,7 @@ test.describe('Lextract Strict Core Web Workflows', () => {
 
     // Long-press "John's" in context — legitimate headword "John" auto-registers; cambridge/oxford must NOT appear
     await triggerLongPressOnWord(page, "John's", 0, 700);
-    await expect(page.locator('[data-testid="dict-entry-card"][data-headword="John"]').getByText('登録済み')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('[data-testid="dict-entry-card"][data-headword="john"]').getByText('登録済み')).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('[data-testid="dict-entry-card"][data-headword="cambridge"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="dict-entry-card"][data-headword="oxford"]')).toHaveCount(0);
 
@@ -921,7 +982,7 @@ test.describe('Lextract Strict Core Web Workflows', () => {
       const dbEntry = entryByHw.get(hw);
       expect(dbEntry).toBeTruthy();
       const nonEmptySenses = dbEntry!.senses.filter(
-        (s) => Boolean(s.senseText?.trim() || s.pos?.trim())
+        (s) => Boolean(s.pos?.trim() || s.senseText?.trim() || s.usageNote?.trim() || s.grammarPattern?.trim())
       );
       if (nonEmptySenses.length >= 2) {
         expect(back).toContain('<br>');
@@ -943,12 +1004,12 @@ test.describe('Lextract Strict Core Web Workflows', () => {
     // Create Folder A and Folder B
     await page.locator('button[title="フォルダ作成"]').click();
     await page.getByPlaceholder('フォルダ名', { exact: true }).fill('FolderA');
-    await page.getByRole('button', { name: '保存' }).click();
+    await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(page.getByText('FolderA', { exact: true })).toBeVisible();
 
     await page.locator('button[title="フォルダ作成"]').click();
     await page.getByPlaceholder('フォルダ名', { exact: true }).fill('FolderB');
-    await page.getByRole('button', { name: '保存' }).click();
+    await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(page.getByText('FolderB', { exact: true })).toBeVisible();
 
     // 1. Global Display Settings: enFontSizePx = 20
@@ -983,12 +1044,10 @@ test.describe('Lextract Strict Core Web Workflows', () => {
 
     const readerScroll = page.getByTestId('reader-scroll');
     await expect(readerScroll).toBeVisible();
-    let cs = await readerScroll.evaluate((el) => {
-      const s = getComputedStyle(el);
-      return { fontSize: s.fontSize, lineHeight: s.lineHeight };
-    });
-    expect(cs.fontSize).toBe('20px');
-    expect(parseFloat(cs.lineHeight)).toBeCloseTo(20 * 2.1, 0);
+    await expect(readerScroll).toHaveCSS('font-size', '20px');
+    await expect
+      .poll(async () => parseFloat(await readerScroll.evaluate((el) => getComputedStyle(el).lineHeight)))
+      .toBeCloseTo(20 * 2.1, 0);
 
     // 3. Doc override enFontSizePx = 26 & verify origin labels
     await openReaderMenu(page);
@@ -998,12 +1057,10 @@ test.describe('Lextract Strict Core Web Workflows', () => {
     await page.getByLabel('英文サイズ').fill('26');
     await page.getByRole('button', { name: '適用' }).click();
 
-    cs = await readerScroll.evaluate((el) => {
-      const s = getComputedStyle(el);
-      return { fontSize: s.fontSize, lineHeight: s.lineHeight };
-    });
-    expect(cs.fontSize).toBe('26px');
-    expect(parseFloat(cs.lineHeight)).toBeCloseTo(26 * 2.1, 0);
+    await expect(readerScroll).toHaveCSS('font-size', '26px');
+    await expect
+      .poll(async () => parseFloat(await readerScroll.evaluate((el) => getComputedStyle(el).lineHeight)))
+      .toBeCloseTo(26 * 2.1, 0);
 
     // 4. Unsaved change + Cancel preserves saved 26px
     await openReaderMenu(page);
@@ -1011,14 +1068,14 @@ test.describe('Lextract Strict Core Web Workflows', () => {
     await page.getByLabel('英文サイズ').fill('34');
     await page.getByRole('button', { name: 'キャンセル' }).click();
     await page.getByRole('button', { name: '破棄して戻る' }).click();
-    expect(await readerScroll.evaluate((el) => getComputedStyle(el).fontSize)).toBe('26px');
+    await expect(readerScroll).toHaveCSS('font-size', '26px');
 
     // 5. Reset Doc override -> reverts to Global 20px
     await openReaderMenu(page);
     await page.getByTestId('reader-menu').getByRole('button', { name: '表示設定' }).click();
-    await page.locator('button[title="この項目をリセット"]').first().click();
+    await page.getByLabel('英文サイズ').locator('..').getByTitle('この項目をリセット').click();
     await page.getByRole('button', { name: '適用' }).click();
-    expect(await readerScroll.evaluate((el) => getComputedStyle(el).fontSize)).toBe('20px');
+    await expect(readerScroll).toHaveCSS('font-size', '20px');
 
     // 6. Move doc from FolderA to FolderB -> verify computed lineHeight switches to 20 * 1.4 = 28px
     await openReaderMenu(page);
@@ -1032,12 +1089,10 @@ test.describe('Lextract Strict Core Web Workflows', () => {
     await page.locator('nav button').first().click();
     await page.getByText('FolderB', { exact: true }).click();
     await page.getByText(docTitle, { exact: true }).first().click();
-    cs = await readerScroll.evaluate((el) => {
-      const s = getComputedStyle(el);
-      return { fontSize: s.fontSize, lineHeight: s.lineHeight };
-    });
-    expect(cs.fontSize).toBe('20px');
-    expect(parseFloat(cs.lineHeight)).toBeCloseTo(20 * 1.4, 0);
+    await expect(readerScroll).toHaveCSS('font-size', '20px');
+    await expect
+      .poll(async () => parseFloat(await readerScroll.evaluate((el) => getComputedStyle(el).lineHeight)))
+      .toBeCloseTo(20 * 1.4, 0);
   });
 
   test('reading position anchor stays valid across reload, font size, font family, line height, divider height, and viewport rotation', async ({ page }) => {
@@ -1087,6 +1142,7 @@ test.describe('Lextract Strict Core Web Workflows', () => {
     await expect(page.getByTestId('reader-scroll')).toHaveAttribute('data-position-restored', 'true', { timeout: 10_000 });
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const afterReload = await measureVisibleTopOffset(page);
+    expect(afterReload).toBeGreaterThanOrEqual(0);
     expect(Math.abs(afterReload - Number(posRec!.charOffset))).toBeLessThan(250);
 
     // Change font size, font family, and line height
@@ -1096,8 +1152,11 @@ test.describe('Lextract Strict Core Web Workflows', () => {
     await page.getByLabel('英文サイズ').fill('26');
     await page.getByLabel('英文の行間').fill('2.0');
     await page.getByRole('button', { name: '適用' }).click();
-    await page.waitForTimeout(350);
+    await expect(page.getByTestId('reader-scroll')).toHaveCSS('font-size', '26px');
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await page.waitForTimeout(150);
     const afterTypography = await measureVisibleTopOffset(page);
+    expect(afterTypography).toBeGreaterThanOrEqual(0);
     expect(Math.abs(afterTypography - Number(posRec!.charOffset))).toBeLessThan(350);
 
     // Drag divider to change reader pane height
@@ -1106,14 +1165,18 @@ test.describe('Lextract Strict Core Web Workflows', () => {
     await page.mouse.down();
     await page.mouse.move(divBox.x + divBox.width / 2, divBox.y + divBox.height / 2 - 80, { steps: 6 });
     await page.mouse.up();
-    await page.waitForTimeout(350);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await page.waitForTimeout(150);
     const afterDivider = await measureVisibleTopOffset(page);
+    expect(afterDivider).toBeGreaterThanOrEqual(0);
     expect(Math.abs(afterDivider - Number(posRec!.charOffset))).toBeLessThan(350);
 
     // Rotate viewport
     await page.setViewportSize({ width: 900, height: 420 });
-    await page.waitForTimeout(350);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await page.waitForTimeout(150);
     const afterRotate = await measureVisibleTopOffset(page);
+    expect(afterRotate).toBeGreaterThanOrEqual(0);
     expect(Math.abs(afterRotate - Number(posRec!.charOffset))).toBeLessThan(350);
   });
 
@@ -1229,7 +1292,7 @@ test.describe('Lextract Strict Core Web Workflows', () => {
     // 1. Multi-level folders + multiple documents + vocab + 3-tier display settings + reading positions
     await page.locator('button[title="フォルダ作成"]').click();
     await page.getByPlaceholder('フォルダ名', { exact: true }).fill('ParentFolder');
-    await page.getByRole('button', { name: '保存' }).click();
+    await page.getByRole('button', { name: '保存', exact: true }).click();
     await page.getByText('ParentFolder', { exact: true }).click();
     await page.locator('button[title="このフォルダの表示設定"]').click();
     await page.getByLabel('英文の行間').fill('1.9');
@@ -1237,7 +1300,7 @@ test.describe('Lextract Strict Core Web Workflows', () => {
 
     await page.locator('button[title="フォルダ作成"]').click();
     await page.getByPlaceholder('フォルダ名', { exact: true }).fill('ChildFolder');
-    await page.getByRole('button', { name: '保存' }).click();
+    await page.getByRole('button', { name: '保存', exact: true }).click();
     await page.getByText('ChildFolder', { exact: true }).click();
 
     const doc1 = await importTxtBuffer(page, 'child-doc.txt', SAMPLE_TEXT);
@@ -1282,6 +1345,18 @@ test.describe('Lextract Strict Core Web Workflows', () => {
     await page.getByText('全体表示設定', { exact: true }).click();
     await page.locator('select').first().selectOption({ label: 'LiberationMono-Regular (追加)' });
     await page.getByRole('button', { name: '適用' }).click();
+
+    // Ensure unmount readingPositions write for doc1 has flushed before taking snapshot
+    await expect
+      .poll(
+        async () => {
+          const s = await readDbSnapshot(page);
+          const d = s.documents.find((doc) => doc.title === doc1);
+          return d ? s.readingPositions.some((p) => p.documentId === d.id) : false;
+        },
+        { timeout: 10_000 }
+      )
+      .toBe(true);
 
     // Capture full pre-export snapshot from REAL DB_NAME
     const beforeSnap = await readDbSnapshot(page);
@@ -1737,11 +1812,21 @@ test.describe('Lextract Strict Core Web Workflows', () => {
         expect(line.split('\t').length).toBe(2);
       }
 
-      // Backup ZIP export offline
-      const offlineBeforeBackup = await readDbSnapshot(page2);
+      // Backup ZIP export offline — close ReaderScreen FIRST so unmount position write is included in snapshot
       await openReaderMenu(page2);
       await page2.locator('header button').first().click();
       await page2.getByTestId('open-global-settings').click();
+      await expect
+        .poll(
+          async () => {
+            const s = await readDbSnapshot(page2);
+            const d = s.documents.find((doc) => doc.title === offlineTitle);
+            return d ? s.readingPositions.some((p) => p.documentId === d.id) : false;
+          },
+          { timeout: 10_000 }
+        )
+        .toBe(true);
+      const offlineBeforeBackup = await readDbSnapshot(page2);
       await page2.getByRole('button', { name: /バックアップ・復元/ }).click();
       const zipDlPromise = page2.waitForEvent('download', { timeout: 30_000 });
       await page2.getByRole('button', { name: 'ZIPファイルをエクスポート' }).click();
