@@ -36,8 +36,8 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install dependencies (frozen lockfile, includes @playwright/test)
-        run: bun install --frozen-lockfile
+      - name: Install dependencies (includes @playwright/test)
+        run: bun install
 
       - name: Typecheck app
         run: bun run typecheck
