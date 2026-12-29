@@ -1,0 +1,19 @@
+English Wiktionary — Japanese Translations Subset (via Kaikki.org / Wiktextract)
+Source URL: https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl.gz
+Upstream: English Wiktionary (https://en.wiktionary.org/) — Wikimedia Foundation contributors
+Extractor: Wiktextract / kaikki.org (Tatu Ylonen, MIT License)
+
+License:
+All structured dictionary text extracted from English Wiktionary is distributed
+under the Creative Commons Attribution-ShareAlike 4.0 International License
+(CC BY-SA 4.0):
+  https://creativecommons.org/licenses/by-sa/4.0/
+(Portions originally authored before June 2023 may also be available under CC BY-SA 3.0
+and/or the GNU Free Documentation License (GFDL).)
+
+Attribution & ShareAlike Notice:
+In Lextract, only English entries carrying explicit human-authored Japanese translations
+(translations[].lang_code == 'ja' or code == 'ja') are imported, preserving original gloss
+context without AI translation, rewriting, summarization, or contextual filtering.
+Any redistribution of derivative dictionary JSON shards derived from this source remains
+available under CC BY-SA 4.0.

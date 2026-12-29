@@ -1,0 +1,44 @@
+{
+  "name": "lextract",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port=3000 --host=0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview",
+    "clean": "rm -rf dist",
+    "lint": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "typecheck:e2e": "tsc -p tsconfig.e2e.json --noEmit",
+    "test": "node scripts/run_tests.mjs",
+    "dict:build": "python3 scripts/fetch_and_build_dict.py --out-db /tmp/lextract_dict_v2.db --meta-out /tmp/dictionary_metadata_v2.json --licenses-dir licenses --asset-licenses-dir public/licenses",
+    "dict:export": "python3 scripts/export_web_dict.py --db /tmp/lextract_dict_v2.db --out-dir public/dict --licenses-dir licenses",
+    "dict:validate": "python3 scripts/validate_web_dict.py --dict-dir public/dict"
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/pako": "^2.0.4",
+    "@vitejs/plugin-react": "^6.1.1",
+    "idb": "^8.0.4",
+    "jszip": "^3.10.2",
+    "lucide-react": "^0.546.0",
+    "pako": "^3.0.3",
+    "react": "^19.0.1",
+    "react-dom": "^19.0.1",
+    "vite": "^8.3.0",
+    "vite-plugin-pwa": "^2.0.0",
+    "wink-eng-lite-web-model": "^1.8.1",
+    "wink-nlp": "^2.4.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.51.1",
+    "@types/node": "^22.14.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "autoprefixer": "^10.4.21",
+    "esbuild": "^0.25.0",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^7.0.2"
+  }
+}

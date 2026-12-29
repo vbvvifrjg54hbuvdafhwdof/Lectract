@@ -1,0 +1,476 @@
+{
+  "schemaVersion": 2,
+  "version": "5.0.0-a6593aa887",
+  "builtAt": "2026-12-28",
+  "contentDigest": "a6593aa887",
+  "sourceOrder": [
+    "ejdict",
+    "freedict_wikdict",
+    "jawiktionary",
+    "enwiktionary",
+    "wnja"
+  ],
+  "sources": [
+    {
+      "source_id": "ejdict",
+      "name": "EJDict-hand",
+      "version": "v2.1.0",
+      "license_name": "CC0 1.0 Universal (Public Domain)",
+      "source_url": "https://github.com/kujirahand/EJDict",
+      "fetched_date": "2026-12-28",
+      "data_nature": "英和学習・一般辞書（品詞・可算/不可算・語法・発音記号付き）",
+      "display_order": 1,
+      "entry_count": 46650,
+      "idiom_count": 6427,
+      "sense_count": 89882
+    },
+    {
+      "source_id": "freedict_wikdict",
+      "name": "FreeDict + WikDict (eng-jpn)",
+      "version": "2026.12.07",
+      "license_name": "CC BY-SA 4.0",
+      "source_url": "https://download.freedict.org/dictionaries/eng-jpn/2026.12.07/",
+      "fetched_date": "2026-12-28",
+      "data_nature": "Wiktionary/DBnary由来バイリンガル英和辞書（IPA・品詞・英語定義付き）",
+      "display_order": 2,
+      "entry_count": 37934,
+      "idiom_count": 11368,
+      "sense_count": 62919
+    },
+    {
+      "source_id": "jawiktionary",
+      "name": "Japanese Wiktionary (Kaikki/Wiktextract)",
+      "version": "ja-extract",
+      "license_name": "CC BY-SA 4.0",
+      "source_url": "https://kaikki.org/dictionary/downloads/ja/ja-extract.jsonl.gz",
+      "fetched_date": "2026-12-28",
+      "data_nature": "日本語版ウィクショナリー英語見出し語（成句・例文・IPA・活用形付き）",
+      "display_order": 3,
+      "entry_count": 41251,
+      "idiom_count": 4804,
+      "sense_count": 84732
+    },
+    {
+      "source_id": "enwiktionary",
+      "name": "English Wiktionary (Japanese translations via Kaikki/Wiktextract)",
+      "version": "2026-10-30",
+      "license_name": "CC BY-SA 4.0",
+      "source_url": "https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl.gz",
+      "fetched_date": "2026-12-28",
+      "data_nature": "英語版ウィクショナリー英語見出し語の日本語訳（成句・複合語・IPA・活用形付き）",
+      "display_order": 4,
+      "entry_count": 37441,
+      "idiom_count": 11141,
+      "sense_count": 46813
+    },
+    {
+      "source_id": "wnja",
+      "name": "Japanese WordNet + OMW-en",
+      "version": "v2.1 / omw-en 2.0",
+      "license_name": "Japanese WordNet License (NICT) & Princeton WordNet 3.0 License",
+      "source_url": "https://github.com/bond-lab/wnja/releases/tag/v2.1",
+      "fetched_date": "2026-12-28",
+      "data_nature": "OMW-en 2.0 と ILI 完全アライメント済みの同義対応語彙（日本語定義・例文付き）",
+      "display_order": 5,
+      "entry_count": 79990,
+      "idiom_count": 31423,
+      "sense_count": 109106
+    }
+  ],
+  "totals": {
+    "entries": 126804,
+    "singleWords": 83907,
+    "multiWordEntries": 42897,
+    "idiomEntries": 42897,
+    "idiomsClassified": 3384,
+    "senses": 393452,
+    "inflectionForms": 58486,
+    "inflectionPairs": 58850,
+    "variantForms": 88203,
+    "variantPairs": 96469,
+    "idiomPatterns": 42893,
+    "idiomAnchors": 23640,
+    "separablePatterns": 230,
+    "passivePatterns": 240,
+    "entriesWithIpa": 71993,
+    "rawIpaEntries": 125927
+  },
+  "entryKindBreakdown": {
+    "compound": 29909,
+    "fixed_expression": 357,
+    "idiom": 1505,
+    "multi_word_unknown": 1838,
+    "phrasal_verb": 1522,
+    "proper_noun": 6878,
+    "single_word": 83907,
+    "technical_term": 888
+  },
+  "patternTypeBreakdown": {
+    "compound": 29909,
+    "fixed_expression": 357,
+    "idiom": 1503,
+    "multi_word_unknown": 1836,
+    "phrasal_verb": 1522,
+    "proper_noun": 6878,
+    "technical_term": 888
+  },
+  "redirectAudit": {
+    "jawiktDeferredEntries": 21207,
+    "resolvedDirect": 15508,
+    "resolvedMultihop": 429,
+    "retainedAsStandalone": 177,
+    "cyclesBlocked": 1,
+    "variantPairs": 96469,
+    "variantForms": 88203,
+    "variantRelationBreakdown": {
+      "abbreviation": 11524,
+      "alt_form": 994,
+      "contraction": 640,
+      "cross_ref": 111,
+      "inflection": 42214,
+      "multi_word_variant": 8371,
+      "spelling_variant": 31260,
+      "us_uk_variant": 1355
+    },
+    "exampleTraces": {
+      "aargh": {
+        "inEntries": false,
+        "inflections": [],
+        "variants": [
+          {
+            "target": "argh",
+            "relation": "spelling_variant",
+            "source": "enwiktionary",
+            "targetInDict": true
+          },
+          {
+            "target": "argh",
+            "relation": "spelling_variant",
+            "source": "jawiktionary",
+            "targetInDict": true
+          }
+        ],
+        "resolvesTo": [
+          "argh"
+        ],
+        "searchable": true
+      },
+      "about face": {
+        "inEntries": false,
+        "inflections": [],
+        "variants": [
+          {
+            "target": "about-face",
+            "relation": "multi_word_variant",
+            "source": "enwiktionary",
+            "targetInDict": true
+          },
+          {
+            "target": "about-face",
+            "relation": "spelling_variant",
+            "source": "jawiktionary",
+            "targetInDict": true
+          }
+        ],
+        "resolvesTo": [
+          "about-face"
+        ],
+        "searchable": true
+      },
+      "abidden": {
+        "inEntries": false,
+        "inflections": [
+          "abide"
+        ],
+        "variants": [
+          {
+            "target": "abide",
+            "relation": "inflection",
+            "source": "jawiktionary",
+            "targetInDict": true
+          }
+        ],
+        "resolvesTo": [
+          "abide"
+        ],
+        "searchable": true
+      },
+      "absolete": {
+        "inEntries": false,
+        "inflections": [],
+        "variants": [
+          {
+            "target": "obsolete",
+            "relation": "spelling_variant",
+            "source": "enwiktionary",
+            "targetInDict": true
+          },
+          {
+            "target": "obsolete",
+            "relation": "spelling_variant",
+            "source": "jawiktionary",
+            "targetInDict": true
+          }
+        ],
+        "resolvesTo": [
+          "obsolete"
+        ],
+        "searchable": true
+      },
+      "according to one's lights": {
+        "inEntries": false,
+        "inflections": [],
+        "variants": [
+          {
+            "target": "by one's lights",
+            "relation": "spelling_variant",
+            "source": "jawiktionary",
+            "targetInDict": true
+          }
+        ],
+        "resolvesTo": [
+          "by one's lights"
+        ],
+        "searchable": true
+      },
+      "turn arounds": {
+        "inEntries": false,
+        "inflections": [],
+        "variants": [
+          {
+            "target": "turn around",
+            "relation": "inflection",
+            "source": "enwiktionary",
+            "targetInDict": true
+          },
+          {
+            "target": "turn around",
+            "relation": "inflection",
+            "source": "jawiktionary",
+            "targetInDict": true
+          }
+        ],
+        "resolvesTo": [
+          "turn around"
+        ],
+        "searchable": true
+      }
+    }
+  },
+  "metaKv": {
+    "schema_version": "2",
+    "build_date": "2026-12-28",
+    "total_entries": "126804",
+    "total_single_words": "83907",
+    "total_multi_word": "42897",
+    "total_idioms": "3384",
+    "total_senses": "393452",
+    "total_inflections": "58850",
+    "total_idiom_patterns": "42893",
+    "entries_with_ipa": "71993",
+    "raw_ipa_count": "125927",
+    "ipa_source": "open-dict-data/ipa-dict en_US (MIT License)",
+    "ipa_count": "125927",
+    "lemma_source": "michmech/lemmatization-lists (ODbL) + jawiktionary/enwiktionary forms (CC BY-SA 4.0) + supplemental irregular table",
+    "separable_patterns": "230",
+    "passive_patterns": "240",
+    "total_variant_pairs": "96469",
+    "total_variant_forms": "88203",
+    "dict_revision": "5.0"
+  },
+  "licenseFiles": [
+    "EJDICT_CC0_LICENSE.txt",
+    "ENWIKTIONARY_CC_BY_SA_LICENSE.txt",
+    "FREEDICT_WIKDICT_COPYING.txt",
+    "IPA_DICT_MIT_LICENSE.txt",
+    "JAWIKTIONARY_CC_BY_SA_LICENSE.txt",
+    "LEMMATIZATION_ODBL_LICENSE.txt",
+    "PRINCETON_WORDNET_LICENSE.txt",
+    "THIRD_PARTY_NOTICES.md",
+    "WINK_NLP_MIT_LICENSE.txt",
+    "WNJA_LICENSE.txt"
+  ],
+  "shards": {
+    "_": {
+      "raw": 67709,
+      "gz": 20163,
+      "count": 376,
+      "sha256": "9be81c46e94bfe1108eb4a977562691954de0ba1ec11644e579bebbc01b14e2b"
+    },
+    "a": {
+      "raw": 2804199,
+      "gz": 839969,
+      "count": 8484,
+      "sha256": "fff5c1096edd7c015c99803796bb8428240e7410898b4edd930c194969366833"
+    },
+    "b": {
+      "raw": 2493310,
+      "gz": 767310,
+      "count": 7413,
+      "sha256": "edd9e54c75484668a4d9d8a1cbd71c6bbb679cd8a333a370acf12391dc7b5323"
+    },
+    "c": {
+      "raw": 4233425,
+      "gz": 1266228,
+      "count": 11878,
+      "sha256": "96f5140a08e9cd48e687ab34e4bbb86fa7be0739c4352f553deaf46a9d3bd257"
+    },
+    "d": {
+      "raw": 2336435,
+      "gz": 705365,
+      "count": 6541,
+      "sha256": "fd0d024a13bd4a0a43189fd186441913752600c5972c36495e6bb151cf39bead"
+    },
+    "e": {
+      "raw": 1681501,
+      "gz": 505182,
+      "count": 4902,
+      "sha256": "f4a4460ca4b236c168f5798e0059944e5b27bc8fb8266550bf73ef31d75d1817"
+    },
+    "f": {
+      "raw": 2012641,
+      "gz": 611259,
+      "count": 5654,
+      "sha256": "0bf8b09fcc2dd47c8d59c42e4390e38f30ad85d69be659a9f0279868f1d69c84"
+    },
+    "g": {
+      "raw": 1566781,
+      "gz": 475613,
+      "count": 4820,
+      "sha256": "326d242a85c462d9c3a9966ee771a35da0ddce7df46798f119db4ffa5a074044"
+    },
+    "h": {
+      "raw": 1629544,
+      "gz": 490753,
+      "count": 5077,
+      "sha256": "a2bb42e1b3275c7fc14c666a4bfeef7543014334b7c594cbaffa7e47b4e1ad13"
+    },
+    "i": {
+      "raw": 1637300,
+      "gz": 481609,
+      "count": 4697,
+      "sha256": "cba53a0997661217d1cef2e3817f5e57013b83e7fe2de668810637c0ea411e2d"
+    },
+    "j": {
+      "raw": 497862,
+      "gz": 149260,
+      "count": 1650,
+      "sha256": "728605c698f8ffe31b1b03915fa48ccaa8e0b839f8709e4c94b3c3f9cb9582a5"
+    },
+    "k": {
+      "raw": 463014,
+      "gz": 138475,
+      "count": 1703,
+      "sha256": "e6a660bf9154fc34e72a507a54566f7ed9ade07213d5ab6fe167657d16ae8647"
+    },
+    "l": {
+      "raw": 1558373,
+      "gz": 479540,
+      "count": 4671,
+      "sha256": "3c91259cd8caac1501eb1070c397e2494f4544169d575422225b1f1418b0e2a6"
+    },
+    "m": {
+      "raw": 2299984,
+      "gz": 692179,
+      "count": 7127,
+      "sha256": "e334520507bfb0b2bcab09212ae89345a3d70c18f774fefeb0c70e3ba26f81d0"
+    },
+    "n": {
+      "raw": 958277,
+      "gz": 286417,
+      "count": 3086,
+      "sha256": "27a536a3e552b8d5b439d5c4721052ab4d1978ce4561e7a73ccf03b12e44a0b8"
+    },
+    "o": {
+      "raw": 1057582,
+      "gz": 319718,
+      "count": 3173,
+      "sha256": "49f338754655f04b80ee4f5bfb5cdf47b326fb51b1490ae953a50bf69918e80c"
+    },
+    "p": {
+      "raw": 3378581,
+      "gz": 1016233,
+      "count": 9713,
+      "sha256": "f4cce7db9219005a98b584a065e81fcf34d02dd885c585cc1c0dc132409d2b4b"
+    },
+    "q": {
+      "raw": 194298,
+      "gz": 59886,
+      "count": 564,
+      "sha256": "c53169141c31b657c76adae3288e9b19f6354260d851b6d7c39b2b2bf37dce4e"
+    },
+    "r": {
+      "raw": 2158047,
+      "gz": 651194,
+      "count": 5655,
+      "sha256": "9482a7b0e4ddf93198501b9f1457806951d58432f64ec0df4d0e07d31468f591"
+    },
+    "s": {
+      "raw": 5035313,
+      "gz": 1509114,
+      "count": 13886,
+      "sha256": "8e6e8c665db3bba20d4114b8760740596aad9988e236b2ffc0bac382c0107c8f"
+    },
+    "t": {
+      "raw": 2282053,
+      "gz": 690442,
+      "count": 6487,
+      "sha256": "12f1f3b5a31122e898acdd108560e6d912886ec19d3c893096c4ea245c28ba90"
+    },
+    "u": {
+      "raw": 780312,
+      "gz": 235674,
+      "count": 2507,
+      "sha256": "46385d2b8af229ed7af3dfa345673fd268b2699f480f8e336f1a60a5123716cd"
+    },
+    "v": {
+      "raw": 662878,
+      "gz": 201103,
+      "count": 2002,
+      "sha256": "20fc1d136fdcb6082a804c2775131e40ac5061b0d71cc204cf0f62975f4eb5bf"
+    },
+    "w": {
+      "raw": 1272012,
+      "gz": 382284,
+      "count": 3627,
+      "sha256": "fde6a1ee30fab51a799a7c2dbfbb1f45b0b51ac3234462c99fb68219b218a70c"
+    },
+    "x": {
+      "raw": 37182,
+      "gz": 11321,
+      "count": 162,
+      "sha256": "8ab684af2d61fbd633e54ceaae8ca3703902bf7f43c1fbf4ab12d47c0d9cab86"
+    },
+    "y": {
+      "raw": 171041,
+      "gz": 52355,
+      "count": 576,
+      "sha256": "4a20c89f454a658bf95764c78515a939c675a77770846498e42319eb55affb94"
+    },
+    "z": {
+      "raw": 98415,
+      "gz": 29950,
+      "count": 373,
+      "sha256": "e80f51caa376b865ce66f701569d788dadb64076c4fa62928e80114a1aea8639"
+    }
+  },
+  "aux": {
+    "inflections": {
+      "raw": 1440692,
+      "gz": 281632,
+      "sha256": "c336bf61ec284a6fcd005ea12366feef7f9048aaef8e96710e49076b0b83e91c"
+    },
+    "idioms": {
+      "raw": 3809717,
+      "gz": 1029228,
+      "sha256": "bfc2e256e66b5c456442e3d95d8c5eaf31f4c336fb2bb5ff79263e9f43b3b106"
+    },
+    "variants": {
+      "raw": 3281957,
+      "gz": 674055,
+      "sha256": "a0112e7ff89dd6f0e8057f73d97562f3e54aca84c6fc7eae36aed502b41932f1"
+    }
+  },
+  "grandTotalRaw": 51900435,
+  "grandTotalGz": 15053511
+}

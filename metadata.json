@@ -1,0 +1,6 @@
+{
+  "name": "Lextract",
+  "description": "完全オフライン英文読解・英和辞書Webアプリ。長押し辞書検索、全語義表示、階層フォルダ管理、単語帳、Anki TXT出力に対応。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
