@@ -17,6 +17,7 @@
     "dict:validate": "python3 scripts/validate_web_dict.py --dict-dir public/dict"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.4.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/pako": "^2.0.4",
     "@vitejs/plugin-react": "^6.1.1",

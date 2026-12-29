@@ -104,6 +104,8 @@ export const DEFAULT_APP_PREFS: AppPreferences = {
   defaultSplitRatio: 0.56,
   sortMode: 'manual',
   sortDirection: 'asc',
+  translationModelId: 'Xenova/opus-mt-en-jap',
+  autoTranslateOnImport: true,
 };
 
 export { DB_NAME, DB_VERSION, REQUIRED_OBJECT_STORES } from './constants';
@@ -493,6 +495,10 @@ export async function getAllDocumentSummaries(): Promise<DocumentSummary[]> {
     contentHash: d.contentHash,
     hasTranslation: Boolean(d.translationText && d.translationText.trim().length > 0),
     showTranslation: Boolean(d.showTranslation),
+    translationSource: d.translationSource,
+    translationUpToDate:
+      Boolean(d.translationText && d.translationText.trim().length > 0) &&
+      (d.translationSource === 'manual' || d.translationContentHash === d.contentHash),
   }));
 }
 
@@ -516,6 +522,10 @@ export async function updateDocumentTranslation(
   patch: {
     translationText?: string | undefined;
     showTranslation?: boolean;
+    translationSource?: 'auto' | 'manual' | undefined;
+    translationContentHash?: string | undefined;
+    translationModelId?: string | undefined;
+    translationUpdatedAt?: number | undefined;
   }
 ): Promise<DocumentItem | undefined> {
   const db = await getDb();
@@ -532,9 +542,29 @@ export async function updateDocumentTranslation(
   if ('translationText' in patch) {
     if (patch.translationText === undefined || patch.translationText === '') {
       delete updated.translationText;
+      delete updated.translationSource;
+      delete updated.translationContentHash;
+      delete updated.translationModelId;
+      delete updated.translationUpdatedAt;
     } else {
       updated.translationText = patch.translationText;
     }
+  }
+  if ('translationSource' in patch) {
+    if (patch.translationSource === undefined) delete updated.translationSource;
+    else updated.translationSource = patch.translationSource;
+  }
+  if ('translationContentHash' in patch) {
+    if (patch.translationContentHash === undefined) delete updated.translationContentHash;
+    else updated.translationContentHash = patch.translationContentHash;
+  }
+  if ('translationModelId' in patch) {
+    if (patch.translationModelId === undefined) delete updated.translationModelId;
+    else updated.translationModelId = patch.translationModelId;
+  }
+  if ('translationUpdatedAt' in patch) {
+    if (patch.translationUpdatedAt === undefined) delete updated.translationUpdatedAt;
+    else updated.translationUpdatedAt = patch.translationUpdatedAt;
   }
   if ('showTranslation' in patch && patch.showTranslation !== undefined) {
     updated.showTranslation = patch.showTranslation;

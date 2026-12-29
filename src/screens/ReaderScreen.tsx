@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { DictionaryResultsView } from '../components/DictionaryResultsView';
+import { RangeTranslationCard } from '../components/RangeTranslationCard';
 import { TranslationManagerModal } from '../components/TranslationManagerModal';
 import {
   lookupDocAtOffset,
@@ -20,7 +21,16 @@ import {
 } from '../engine/dictionaryStore';
 import { hexToRgba, resolveFontFamily } from '../engine/displaySettings';
 import { findTokenAtOffset, splitIntoParagraphBlocks } from '../engine/tokenizer';
-import { hasNonEmptyTranslation, splitTranslationLines } from '../engine/translation';
+import {
+  hasNonEmptyTranslation,
+  normalizeRangeQueryForTranslation,
+  splitTranslationLines,
+} from '../engine/translation';
+import {
+  downloadTranslationModel,
+  translateRangeFallback,
+  useTranslationState,
+} from '../engine/translationService';
 import type {
   AppPreferences,
   DictionaryEntry,
@@ -31,6 +41,7 @@ import type {
   HighlightRange,
   ImportedFontMeta,
   LookupResult,
+  RangeTranslationResult,
 } from '../types/models';
 
 interface ReaderScreenProps {
@@ -53,6 +64,7 @@ interface ReaderScreenProps {
   onUnregisterEntry: (normalizedHeadword: string) => Promise<void>;
   onToggleTranslation: () => Promise<void>;
   onSaveTranslation: (translationText: string | undefined) => Promise<void>;
+  onGenerateAutoTranslation: (force: boolean) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -280,6 +292,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   onUnregisterEntry,
   onToggleTranslation,
   onSaveTranslation,
+  onGenerateAutoTranslation,
   onNotify,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -292,11 +305,14 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   const [menuVisible, setMenuVisible] = useState(false);
   const [lookupResult, setLookupResult] = useState<LookupResult | null>(null);
   const [lookupLoading, setLookupLoading] = useState(false);
+  const [rangeTranslation, setRangeTranslation] = useState<RangeTranslationResult | null>(null);
   const [highlightRange, setHighlightRange] = useState<HighlightRange | null>(null);
   const [isRangeSelecting, setIsRangeSelecting] = useState(false);
   const [translationModalOpen, setTranslationModalOpen] = useState(false);
   const [manualQuery, setManualQuery] = useState('');
   const [progressPct, setProgressPct] = useState(0);
+  const txState = useTranslationState();
+  const isTranslatingThisDoc = txState.activeJob?.docId === doc.id;
 
   // Track exact logical character offset at top of viewport
   const currentCharOffsetRef = useRef<number>(initialCharOffset);
@@ -644,6 +660,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
       const docIdAtStart = activeDocIdRef.current;
       const docVerAtStart = docVersionRef.current;
       setLookupLoading(true);
+      setRangeTranslation(null);
       try {
         const res = await lookupDocAtOffset({
           docId: docIdAtStart,
@@ -694,14 +711,38 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     ]
   );
 
-  // Range-selection idiom lookup (triggered when dragging across 2+ words after long-press).
-  // Registers ONLY matched idiom entries — never the initially pressed single word or constituents.
+  // Two-stage range-selection lookup (triggered when dragging across 2+ words after long-press):
+  //   Stage 1: Dictionary lookup (always priority; registers ONLY matched idiom entries).
+  //   Stage 2: If NO dictionary entry matches, show isolated offline EN->JA auto-translation
+  //            (never auto-registered, never treated as a dictionary sense, never exported to Anki).
+  const runRangeTranslationFallback = useCallback(
+    async (selectedText: string, seq: number, docIdAtStart: string) => {
+      const normalized = normalizeRangeQueryForTranslation(selectedText);
+      if (!normalized) return;
+      setRangeTranslation({
+        query: normalized,
+        status: 'loading',
+        modelId: prefs.translationModelId,
+      });
+      const tr = await translateRangeFallback({
+        selectedText: normalized,
+        modelId: prefs.translationModelId,
+      });
+      if (seq !== lookupSeqRef.current || docIdAtStart !== activeDocIdRef.current) {
+        return;
+      }
+      setRangeTranslation(tr);
+    },
+    [prefs.translationModelId]
+  );
+
   const executeRangeLookup = useCallback(
     async (startOffset: number, endOffset: number, preallocatedSeq?: number) => {
       const seq = preallocatedSeq ?? ++lookupSeqRef.current;
       const docIdAtStart = activeDocIdRef.current;
       const docVerAtStart = docVersionRef.current;
       setLookupLoading(true);
+      setRangeTranslation(null);
       try {
         const res = await lookupDocRange({
           docId: docIdAtStart,
@@ -723,6 +764,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
         setLookupResult(res);
 
         if (!res.notFound && !res.errorMessage && res.entries.length > 0) {
+          // Stage 1 matched dictionary entries — keep ALL senses and existing auto-registration.
           if (prefs.hapticFeedback && typeof navigator.vibrate === 'function') {
             navigator.vibrate(18);
           }
@@ -730,6 +772,12 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
           if (autoEntries.length > 0) {
             await onRegisterEntriesBatch(autoEntries, docIdAtStart);
           }
+        } else if (!res.errorMessage && res.entries.length === 0) {
+          // Stage 2: Dictionary miss on multi-word range -> auto-translate fallback.
+          // Works even when interlinear Japanese translation display is OFF.
+          const selectedRaw = doc.content.slice(startOffset, endOffset) || res.query;
+          setLookupLoading(false);
+          void runRangeTranslationFallback(selectedRaw, seq, docIdAtStart);
         }
       } catch (err) {
         if (seq === lookupSeqRef.current) {
@@ -747,9 +795,25 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
       prefs.hapticFeedback,
       externalDicts,
       onRegisterEntriesBatch,
+      runRangeTranslationFallback,
       onNotify,
     ]
   );
+
+  const handleDownloadModelFromCard = useCallback(async () => {
+    const targetQuery = rangeTranslation?.query;
+    const seq = lookupSeqRef.current;
+    const docIdAtStart = activeDocIdRef.current;
+    try {
+      const ok = await downloadTranslationModel(prefs.translationModelId);
+      if (ok && targetQuery) {
+        onNotify('翻訳モデルを保存しました。選択範囲を自動翻訳します。');
+        await runRangeTranslationFallback(targetQuery, seq, docIdAtStart);
+      }
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : '翻訳モデルの取得に失敗しました。');
+    }
+  }, [rangeTranslation?.query, prefs.translationModelId, runRangeTranslationFallback, onNotify]);
 
   // Prevent native touch scrolling while actively dragging a word range after long-press
   useEffect(() => {
@@ -783,6 +847,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     const seq = ++lookupSeqRef.current;
     const docIdAtStart = activeDocIdRef.current;
     setLookupLoading(true);
+    setRangeTranslation(null);
     setHighlightRange(null); // Manual search always clears English highlight
     try {
       const res = await lookupManualQuery({
@@ -1261,6 +1326,16 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
           })}
         </div>
 
+        {/* Non-blocking auto-translation progress badge (does NOT shift text) */}
+        {isTranslatingThisDoc && txState.activeJob && (
+          <div
+            data-testid="reader-translation-progress"
+            className="pointer-events-none absolute right-3 top-2 z-20 rounded border border-[#D2D4D9]/80 bg-white/90 px-2 py-0.5 text-[11px] tabular-nums text-[#1F2A44] shadow-sm backdrop-blur-sm dark:border-[#323846]/80 dark:bg-[#151820]/90 dark:text-[#C5D2F5]"
+          >
+            自動翻訳中 {txState.activeJob.doneLines}/{txState.activeJob.totalLines} ({txState.activeJob.percent}%)
+          </div>
+        )}
+
         {/* Quiet reading progress indicator inside bottom-right of reader pane */}
         {ds.showReadingProgress && (
           <div
@@ -1357,6 +1432,21 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
           ) : lookupResult === null ? (
             // Intentionally blank before first search per specification
             <div className="h-full" aria-label="辞書結果欄（未検索）" />
+          ) : rangeTranslation && !lookupResult.errorMessage && lookupResult.entries.length === 0 ? (
+            <RangeTranslationCard
+              result={rangeTranslation}
+              textColor={ds.dictTextColor}
+              onDownloadModel={() => void handleDownloadModelFromCard()}
+              onRetry={() => {
+                if (rangeTranslation.query) {
+                  void runRangeTranslationFallback(
+                    rangeTranslation.query,
+                    lookupSeqRef.current,
+                    activeDocIdRef.current
+                  );
+                }
+              }}
+            />
           ) : (
             <DictionaryResultsView
               entries={lookupResult.entries}
@@ -1420,9 +1510,13 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
 
       {translationModalOpen && (
         <TranslationManagerModal
+          docId={doc.id}
           docTitle={doc.title}
           enContent={doc.content}
           initialTranslation={doc.translationText ?? ''}
+          translationSource={doc.translationSource}
+          modelId={prefs.translationModelId}
+          onGenerateAutoTranslation={onGenerateAutoTranslation}
           onSave={onSaveTranslation}
           onClose={() => setTranslationModalOpen(false)}
           onNotify={onNotify}

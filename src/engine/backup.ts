@@ -943,8 +943,21 @@ export async function restoreBackupZip(params: {
           defaultSplitRatio: storedPrefs.defaultSplitRatio ?? appPrefs.defaultSplitRatio,
           sortMode: storedPrefs.sortMode ?? appPrefs.sortMode,
           sortDirection: storedPrefs.sortDirection ?? appPrefs.sortDirection,
+          translationModelId:
+            storedPrefs.translationModelId ??
+            appPrefs.translationModelId ??
+            'Xenova/opus-mt-en-jap',
+          autoTranslateOnImport:
+            storedPrefs.autoTranslateOnImport ??
+            appPrefs.autoTranslateOnImport ??
+            true,
         }
-      : { ...appPrefs, activeDictId: 'bundled' };
+      : {
+          ...appPrefs,
+          activeDictId: 'bundled',
+          translationModelId: appPrefs.translationModelId ?? 'Xenova/opus-mt-en-jap',
+          autoTranslateOnImport: appPrefs.autoTranslateOnImport ?? true,
+        };
 
     const existingFolders = new Map(existingFoldersList.map((f) => [f.id, f]));
     const existingDocs = new Map(existingDocsList.map((d) => [d.id, d]));

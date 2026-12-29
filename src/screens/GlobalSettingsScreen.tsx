@@ -10,6 +10,16 @@ import {
   requestPersistentStorage,
   type OfflineReadinessReport,
 } from '../engine/offlineStorage';
+import {
+  TRANSLATION_MODELS,
+  getTranslationModelOption,
+} from '../engine/translationModels';
+import {
+  deleteTranslationModelCache,
+  downloadTranslationModel,
+  isTranslationModelCached,
+  useTranslationState,
+} from '../engine/translationService';
 import type { AppPreferences, DictionaryMetaJson, ThemeMode } from '../types/models';
 
 interface GlobalSettingsScreenProps {
@@ -58,12 +68,42 @@ export const GlobalSettingsScreen: React.FC<GlobalSettingsScreenProps> = ({
     }
   }, []);
 
+  const txState = useTranslationState();
+  const selectedModel = getTranslationModelOption(prefs.translationModelId);
+
   useEffect(() => {
     void refreshCacheState();
+    for (const m of TRANSLATION_MODELS) {
+      void isTranslationModelCached(m.id);
+    }
     return () => {
       abortRef.current?.abort();
     };
   }, [refreshCacheState]);
+
+  const handleDownloadTxModel = async (modelId: string) => {
+    const opt = getTranslationModelOption(modelId);
+    try {
+      const ok = await downloadTranslationModel(opt.id);
+      if (ok) {
+        await refreshCacheState();
+        onNotify(`翻訳モデル「${opt.name}」を端末内に保存しました。`);
+      }
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : '翻訳モデルの取得に失敗しました。');
+    }
+  };
+
+  const handleDeleteTxModel = async (modelId: string) => {
+    const opt = getTranslationModelOption(modelId);
+    try {
+      await deleteTranslationModelCache(opt.id);
+      await refreshCacheState();
+      onNotify(`翻訳モデル「${opt.name}」のキャッシュを削除しました。`);
+    } catch {
+      onNotify('翻訳モデルの削除に失敗しました。');
+    }
+  };
 
   const commitLongPress = (raw: string) => {
     setLongPressInput(raw);
@@ -371,6 +411,131 @@ export const GlobalSettingsScreen: React.FC<GlobalSettingsScreenProps> = ({
                 </div>
               </div>
             )}
+          </div>
+
+          {/* Offline EN->JA Auto Translation Model Settings */}
+          <div
+            data-testid="translation-model-settings"
+            className="border-b border-[#E5E5DF] py-4 dark:border-[#252A34]"
+          >
+            <div className="text-sm font-medium">自動翻訳（オフラインAI）</div>
+            <p className="mt-1 text-xs leading-relaxed text-[#6B707B] dark:text-[#8E96A6]">
+              ブラウザ内で動作する英日翻訳モデル（APIキー不要・利用回数上限なし）。一度取得すればオフラインで英文の自動和訳および複数語句の補助翻訳に使用できます。
+            </p>
+
+            <div className="mt-3 space-y-2">
+              {TRANSLATION_MODELS.map((model) => {
+                const isSelected = selectedModel.id === model.id;
+                const isCached = Boolean(txState.cachedModels[model.id]);
+                const isDownloading = txState.downloadingModelId === model.id;
+                return (
+                  <div
+                    key={model.id}
+                    className={`rounded border p-3 text-xs ${
+                      isSelected
+                        ? 'border-[#1F2A44] bg-white dark:border-[#5A7BE0] dark:bg-[#151A26]'
+                        : 'border-[#E0E0DA] bg-white/70 dark:border-[#2C313C] dark:bg-[#151820]'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2">
+                        <input
+                          type="radio"
+                          name="translation-model"
+                          checked={isSelected}
+                          onChange={() => void onUpdatePrefs({ translationModelId: model.id })}
+                          className="mt-0.5 accent-[#1F2A44] dark:accent-[#5A7BE0]"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 font-medium">
+                            <span>{model.name}</span>
+                            <span className="rounded border border-[#D2D4D9] bg-[#F8F8F6] px-1.5 py-0.5 text-[10px] font-normal dark:border-[#323846] dark:bg-[#1E232D]">
+                              {model.badge}
+                            </span>
+                            <span className="tabular-nums text-[11px] font-normal text-[#6B707B] dark:text-[#8E96A6]">
+                              {model.approxSizeLabel}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] leading-relaxed text-[#6B707B] dark:text-[#8E96A6]">
+                            {model.accuracyNote}
+                          </p>
+                          <div className="mt-0.5 text-[11px] text-[#5E6470] dark:text-[#969EAE]">
+                            {model.memoryNote}
+                          </div>
+                        </div>
+                      </label>
+
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {isCached ? (
+                          <>
+                            <span className="text-[11px] font-medium text-[#1B6E42] dark:text-[#6EE7A8]">
+                              保存済み
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteTxModel(model.id)}
+                              className="rounded border border-[#D2D4D9] px-2 py-1 text-[11px] text-[#9E2A2B] hover:bg-[#FDF2F2] dark:border-[#323846] dark:text-[#FCA5A5] dark:hover:bg-[#241517]"
+                            >
+                              削除
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isDownloading || Boolean(txState.downloadingModelId)}
+                            onClick={() => void handleDownloadTxModel(model.id)}
+                            className="inline-flex items-center gap-1 rounded bg-[#1F2A44] px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-45 dark:bg-[#3A518C]"
+                          >
+                            <Download className="h-3 w-3" />
+                            {isDownloading ? '取得中...' : '取得'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {isDownloading && txState.downloadProgress && (
+                      <div className="mt-2.5">
+                        <div className="flex items-center justify-between text-[11px] text-[#555B66] dark:text-[#9CA3B0]">
+                          <span className="truncate">
+                            {txState.downloadProgress.file || 'モデルデータを取得中...'}
+                          </span>
+                          <span className="tabular-nums">
+                            {txState.downloadProgress.progress}%
+                          </span>
+                        </div>
+                        <div className="mt-1 h-1.5 w-full overflow-hidden rounded bg-[#E0E0DA] dark:bg-[#242934]">
+                          <div
+                            className="h-full bg-[#1F2A44] transition-all dark:bg-[#5A7BE0]"
+                            style={{ width: `${txState.downloadProgress.progress}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {txState.lastError && (
+              <p className="mt-2 text-xs text-[#B42318] dark:text-[#F87171]">
+                {txState.lastError}
+              </p>
+            )}
+
+            <label className="mt-3 flex cursor-pointer items-center justify-between gap-2 text-xs">
+              <div>
+                <div className="font-medium">英文インポート時に和訳を自動生成</div>
+                <p className="mt-0.5 text-[11px] text-[#6B707B] dark:text-[#8E96A6]">
+                  モデル保存済みの場合のみ、バックグラウンドで自動的に和訳を生成します（未取得時は通信しません）。
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={prefs.autoTranslateOnImport}
+                onChange={(e) => void onUpdatePrefs({ autoTranslateOnImport: e.target.checked })}
+                className="h-4 w-4 accent-[#1F2A44] dark:accent-[#5A7BE0]"
+              />
+            </label>
           </div>
 
           <PWAInstallCard />

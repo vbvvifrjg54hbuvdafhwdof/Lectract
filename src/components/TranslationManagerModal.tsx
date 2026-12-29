@@ -1,25 +1,49 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Check, Trash2, Upload, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  Download,
+  Loader2,
+  Sparkles,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import { decodeTextBytes, detectCharset } from '../engine/charsetDetector';
 import {
   analyzeTranslationAlignment,
   normalizeTranslationLineEndings,
 } from '../engine/translation';
+import { getTranslationModelOption } from '../engine/translationModels';
+import {
+  cancelActiveTranslationJob,
+  downloadTranslationModel,
+  isTranslationModelCached,
+  useTranslationState,
+} from '../engine/translationService';
 import { ConfirmDialog } from './ConfirmDialog';
 
 interface TranslationManagerModalProps {
+  docId: string;
   docTitle: string;
   enContent: string;
   initialTranslation: string;
+  translationSource?: 'auto' | 'manual';
+  modelId: string;
+  onGenerateAutoTranslation: (force: boolean) => void;
   onSave: (translationText: string | undefined) => Promise<void>;
   onClose: () => void;
   onNotify: (msg: string) => void;
 }
 
 export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = ({
+  docId,
   docTitle,
   enContent,
   initialTranslation,
+  translationSource,
+  modelId,
+  onGenerateAutoTranslation,
   onSave,
   onClose,
   onNotify,
@@ -29,6 +53,27 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
   const [saving, setSaving] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const lastSyncedInitialRef = useRef<string>(initialTranslation);
+
+  const txState = useTranslationState();
+  const model = getTranslationModelOption(modelId);
+  const isCached = Boolean(txState.cachedModels[model.id]);
+  const isDownloadingThis = txState.downloadingModelId === model.id;
+  const isTranslatingThisDoc = txState.activeJob?.docId === docId;
+
+  useEffect(() => {
+    void isTranslationModelCached(model.id);
+  }, [model.id]);
+
+  // Reflect freshly generated auto-translation when the modal stays open during generation
+  useEffect(() => {
+    if (initialTranslation !== lastSyncedInitialRef.current) {
+      if (draft === lastSyncedInitialRef.current) {
+        setDraft(initialTranslation);
+      }
+      lastSyncedInitialRef.current = initialTranslation;
+    }
+  }, [initialTranslation, draft]);
 
   const report = useMemo(
     () => analyzeTranslationAlignment(enContent, draft),
@@ -49,6 +94,17 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
       onNotify(`和訳TXTを読み込みました (${file.name} / ${detected})`);
     } catch {
       onNotify('和訳TXTの読み込みに失敗しました。');
+    }
+  };
+
+  const handleDownloadModel = async () => {
+    try {
+      const ok = await downloadTranslationModel(model.id);
+      if (ok) {
+        onNotify(`翻訳モデル（${model.name}）を端末に保存しました。`);
+      }
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : '翻訳モデルの取得に失敗しました。');
     }
   };
 
@@ -88,7 +144,14 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
         {/* Header */}
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#E5E5DF] px-4 py-3 dark:border-[#252A34]">
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-semibold">和訳の管理</h2>
+            <div className="flex items-center gap-2">
+              <h2 className="truncate text-sm font-semibold">和訳の管理</h2>
+              {translationSource && initialTranslation.trim().length > 0 && (
+                <span className="shrink-0 rounded border border-[#D2D4D9] bg-[#F8F8F6] px-1.5 py-0.5 text-[10px] text-[#555B66] dark:border-[#323846] dark:bg-[#1E232D] dark:text-[#B0B7C5]">
+                  {translationSource === 'auto' ? '自動生成' : '手動編集'}
+                </span>
+              )}
+            </div>
             <div className="truncate text-xs text-[#6B707B] dark:text-[#8E96A6]">
               {docTitle}
             </div>
@@ -101,6 +164,94 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
           >
             <X className="h-4 w-4" />
           </button>
+        </div>
+
+        {/* Offline auto-translation status & trigger bar */}
+        <div
+          data-testid="auto-translation-panel"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#E5E5DF] bg-[#F4F5F8] px-4 py-2.5 text-xs dark:border-[#252A34] dark:bg-[#131722]"
+        >
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5 font-medium text-[#1F2A44] dark:text-[#C5D2F5]">
+              <Sparkles className="h-3.5 w-3.5 shrink-0" />
+              <span>オフライン自動翻訳</span>
+              <span className="font-mono text-[11px] font-normal opacity-75">
+                {model.name}
+              </span>
+            </div>
+            {isDownloadingThis ? (
+              <div className="mt-1.5 max-w-sm">
+                <div className="flex items-center justify-between text-[11px] text-[#555B66] dark:text-[#9CA3B0]">
+                  <span className="inline-flex items-center gap-1">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    モデルを取得中（初回のみ・以降はオフライン動作）
+                  </span>
+                  <span className="tabular-nums">{txState.downloadProgress?.progress ?? 0}%</span>
+                </div>
+                <div className="mt-1 h-1.5 w-full overflow-hidden rounded bg-[#D8DBE4] dark:bg-[#252B3B]">
+                  <div
+                    className="h-full bg-[#1F2A44] transition-all dark:bg-[#5A7BE0]"
+                    style={{ width: `${txState.downloadProgress?.progress ?? 0}%` }}
+                  />
+                </div>
+              </div>
+            ) : isTranslatingThisDoc && txState.activeJob ? (
+              <div className="mt-1.5 max-w-sm">
+                <div className="flex items-center justify-between text-[11px] text-[#555B66] dark:text-[#9CA3B0]">
+                  <span className="inline-flex items-center gap-1">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    自動翻訳中: {txState.activeJob.doneLines}/{txState.activeJob.totalLines} 行
+                  </span>
+                  <span className="tabular-nums">{txState.activeJob.percent}%</span>
+                </div>
+                <div className="mt-1 h-1.5 w-full overflow-hidden rounded bg-[#D8DBE4] dark:bg-[#252B3B]">
+                  <div
+                    className="h-full bg-[#1F2A44] transition-all dark:bg-[#5A7BE0]"
+                    style={{ width: `${txState.activeJob.percent}%` }}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="mt-0.5 text-[11px] text-[#5E6470] dark:text-[#969EAE]">
+                {isCached
+                  ? 'モデル保存済み（オフラインで自動生成できます）'
+                  : `モデル未取得（${model.approxSizeLabel}・APIキー不要・初回取得後はオフライン対応）`}
+              </div>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            {isTranslatingThisDoc ? (
+              <button
+                type="button"
+                onClick={() => cancelActiveTranslationJob()}
+                className="rounded border border-[#D4A5A5] px-2.5 py-1 text-xs text-[#9E2A2B] hover:bg-[#FDF2F2] dark:border-[#5C292C] dark:text-[#FCA5A5]"
+              >
+                中止
+              </button>
+            ) : isCached ? (
+              <button
+                type="button"
+                data-testid="auto-translate-generate-btn"
+                onClick={() => onGenerateAutoTranslation(true)}
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded bg-[#1F2A44] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#161F33] dark:bg-[#3A518C] dark:hover:bg-[#4661A6]"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {initialTranslation.trim().length > 0 ? '再翻訳' : '自動生成'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="auto-translate-download-btn"
+                disabled={isDownloadingThis || Boolean(txState.downloadingModelId)}
+                onClick={() => void handleDownloadModel()}
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded bg-[#1F2A44] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#161F33] disabled:opacity-50 dark:bg-[#3A518C]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                {isDownloadingThis ? '取得中...' : 'モデルを取得'}
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Toolbar & Line-count status */}
@@ -181,7 +332,7 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
           {mode === 'edit' ? (
             <div className="flex h-full flex-col gap-2">
               <p className="text-xs text-[#6B707B] dark:text-[#8E96A6]">
-                英文の改行（Enter）ごとに1行ずつ対応する和訳を入力・貼り付けしてください。英文本文・文字オフセット・辞書検索・Anki出力には影響しません。
+                自動生成した和訳をここで確認・修正できます。手動で編集・保存した和訳は「手動編集」として保護され、英文の改行（\n）単位で対応します。
               </p>
               <textarea
                 data-testid="translation-textarea"
@@ -189,7 +340,7 @@ export const TranslationManagerModal: React.FC<TranslationManagerModalProps> = (
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder="1行目の和訳&#10;2行目の和訳&#10;（英文の空行に対応する位置は空行にしてください）"
                 rows={12}
-                className="min-h-[240px] w-full flex-1 resize-y rounded border border-[#D2D4D9] bg-white p-3 text-sm leading-relaxed focus:border-[#1F2A44] focus:outline-none dark:border-[#323846] dark:bg-[#0F1115] dark:focus:border-[#5A7BE0]"
+                className="min-h-[220px] w-full flex-1 resize-y rounded border border-[#D2D4D9] bg-white p-3 text-sm leading-relaxed focus:border-[#1F2A44] focus:outline-none dark:border-[#323846] dark:bg-[#0F1115] dark:focus:border-[#5A7BE0]"
               />
             </div>
           ) : (

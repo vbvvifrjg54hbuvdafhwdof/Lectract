@@ -47,6 +47,14 @@ export interface DocumentItem {
   translationText?: string;
   /** Optional per-document translation visibility toggle (default: false). */
   showTranslation?: boolean;
+  /** Whether the stored translation was generated automatically or edited/imported manually. */
+  translationSource?: 'auto' | 'manual';
+  /** Content hash of the English document when the translation was generated (avoids redundant regeneration). */
+  translationContentHash?: string;
+  /** Model ID used when the translation was generated automatically. */
+  translationModelId?: string;
+  /** Timestamp (ms) when the translation was last updated. */
+  translationUpdatedAt?: number;
 }
 
 export interface DocumentSummary {
@@ -63,6 +71,8 @@ export interface DocumentSummary {
   contentHash: string;
   hasTranslation?: boolean;
   showTranslation?: boolean;
+  translationSource?: 'auto' | 'manual';
+  translationUpToDate?: boolean;
 }
 
 export interface ReadingPosition {
@@ -321,6 +331,55 @@ export interface AppPreferences {
   defaultSplitRatio: number;
   sortMode: SortMode;
   sortDirection: SortDirection;
+  translationModelId: string;
+  autoTranslateOnImport: boolean;
+}
+
+export interface TranslationModelOption {
+  id: string;
+  name: string;
+  badge: string;
+  approxSizeLabel: string;
+  memoryNote: string;
+  accuracyNote: string;
+  dtype: 'q8' | 'fp32';
+  srcLang?: string;
+  tgtLang?: string;
+}
+
+export interface TranslationDownloadProgress {
+  modelId: string;
+  file: string;
+  progress: number; // 0..100
+  loaded: number;
+  total: number;
+  status: 'initiate' | 'progress' | 'done' | 'ready';
+}
+
+export interface TranslationJobProgress {
+  jobId: number;
+  docId: string;
+  docTitle: string;
+  modelId: string;
+  doneLines: number;
+  totalLines: number;
+  percent: number;
+}
+
+export type RangeTranslationStatus =
+  | 'loading'
+  | 'ok'
+  | 'model_not_cached'
+  | 'offline'
+  | 'error';
+
+export interface RangeTranslationResult {
+  query: string;
+  status: RangeTranslationStatus;
+  translatedText?: string;
+  modelId: string;
+  elapsedMs?: number;
+  errorMessage?: string;
 }
 
 export interface TokenSpan {

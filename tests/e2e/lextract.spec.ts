@@ -19,6 +19,8 @@ const DEFAULT_APP_PREFS_BASELINE: AppPreferences = {
   defaultSplitRatio: 0.56,
   sortMode: 'manual',
   sortDirection: 'asc',
+  translationModelId: 'Xenova/opus-mt-en-jap',
+  autoTranslateOnImport: true,
 };
 
 /**
@@ -1999,9 +2001,14 @@ test.describe('Lextract Strict Core Web Workflows', () => {
       page.locator('[data-testid="dict-entry-card"][data-headword="take part in"]')
     ).toBeVisible({ timeout: 20_000 });
 
-    // 6. Non-idiom drag: "red wooden chair" -> "該当なし"
+    // 6. Non-idiom drag: "red wooden chair" -> Stage-2 auto-translation fallback card
+    // (When local translation model is not yet cached, displays clear model-not-cached notice, never registers!)
     await dragRange('red', 0, 'chair', 0);
-    await expect(page.getByText(/該当なし/)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('range-translation-card')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('range-translation-card')).toContainText(/自動翻訳/);
+    await expect(
+      page.locator('[data-testid="dict-entry-card"]')
+    ).toHaveCount(0);
 
     // Verify database contains ONLY the matched idioms, NEVER constituent single words
     const snap = await readDbSnapshot(page);
@@ -2042,9 +2049,11 @@ test.describe('Lextract Strict Core Web Workflows', () => {
     });
     expect(Math.abs(topAfterMenu - topBeforeMenu)).toBeLessThanOrEqual(0.5);
 
-    // Open Translation Manager and trigger mismatch warning first
+    // Open Translation Manager and verify offline auto-translation panel + mismatch warning
     await page.getByTestId('translation-manage-btn').click();
     await expect(page.getByTestId('translation-manager-modal')).toBeVisible();
+    await expect(page.getByTestId('auto-translation-panel')).toBeVisible();
+    await expect(page.getByTestId('auto-translation-panel')).toContainText('Opus-MT');
     await page.getByTestId('translation-textarea').fill('朝の光が静かな部屋を満たした。');
     await expect(page.getByTestId('translation-mismatch-warning')).toBeVisible();
     await page.getByTestId('translation-align-tab').click();
